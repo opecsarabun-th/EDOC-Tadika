@@ -24,17 +24,17 @@ import {
   getRecentAuditLogs,
   hashPassword,
   isCenterInEnabledLocation,
-  LocationConfigValue,
+  type LocationConfigValue,
   recordAuditLog,
   recordLoginLog,
   sanitizeUser,
   upsertGoogleUser,
-  UserRole,
+  type UserRole,
   verifyPassword,
 } from './src/db/repository.ts';
 import { adminAuth } from './src/lib/firebase-admin.ts';
 import {
-  AuthRequest,
+  type AuthRequest,
   createSessionToken,
   requireAuth,
   requireRoles,

@@ -1,10 +1,10 @@
 import crypto from 'crypto';
-import { NextFunction, Request, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 import { eq } from 'drizzle-orm';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
 import { users } from '../db/schema.ts';
-import { SafeUser, UserRole, sanitizeUser, upsertGoogleUser } from '../db/repository.ts';
+import { type SafeUser, type UserRole, sanitizeUser, upsertGoogleUser } from '../db/repository.ts';
 
 declare global {
   var _etadikaSessionSecret: string | undefined;
