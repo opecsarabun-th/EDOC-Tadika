@@ -60,7 +60,7 @@
 
 ```bash
 # ติดตั้ง dependencies
-npm install
+npm install --legacy-peer-deps
 
 # Build frontend
 npm run build
@@ -91,7 +91,7 @@ cp .env.example .env
 # แก้ไข DATABASE_URL และ SESSION_SECRET
 
 # 2. ติดตั้ง
-npm install
+npm install --legacy-peer-deps
 
 # 3. (ถ้ายังไม่ได้รัน SQL บน Supabase) รัน supabase.sql ใน SQL Editor ของ Supabase
 
@@ -152,3 +152,50 @@ npm run dev
 
 โปรเจกต์นี้จัดทำเพื่อการใช้งานภายในหน่วยงานการศึกษา  
 สามารถนำไปปรับใช้และพัฒนาต่อได้ตามความเหมาะสม
+
+---
+
+## แก้ปัญหาหน้าเว็บขาว / 404 main.tsx
+
+ถ้าเปิดเว็บแล้วขึ้นหน้าขาว และ Console แสดง `Failed to load resource: 404 main.tsx` แปลว่าเบราว์เซอร์กำลังโหลดไฟล์ต้นฉบับ (source) แทนไฟล์ที่ Build แล้ว
+
+### สาเหตุที่พบบ่อย
+
+1. **ตั้งค่า GitHub Pages ผิด**  
+   ต้องเลือก Source = **GitHub Actions** เท่านั้น  
+   **ห้าม**เลือก "Deploy from a branch" เพราะจะ deploy โฟลเดอร์ต้นฉบับที่มี `index.html` ชี้ไปที่ `/src/main.tsx` (ไม่มีใน production)
+
+2. **GitHub Actions ยัง Build ไม่สำเร็จ**  
+   ไปที่แท็บ **Actions** ของ Repo ดูว่า workflow `Deploy to GitHub Pages` สีเขียวหรือไม่  
+   ถ้าแดง ให้กด **Re-run** หรือ push commit ใหม่ (workflow นี้ใช้ `--legacy-peer-deps` แล้ว)
+
+3. **ทดสอบบนเครื่องผิดวิธี**  
+   - อย่าเปิด `index.html` โดยตรงด้วย file://  
+   - อย่ารัน static server ที่โฟลเดอร์ root  
+   - ใช้คำสั่งนี้แทน:
+     ```bash
+     npm install --legacy-peer-deps
+     npm run build
+     npx serve dist
+     ```
+     แล้วเปิด URL ที่แสดง (ปกติ http://localhost:3000)
+
+### ตรวจสอบว่า Deploy ถูกต้อง
+
+- เปิดเว็บ GitHub Pages → กด F12 → แท็บ Network  
+- ควรเห็นไฟล์ประมาณ `./assets/index-xxxxx.js` และ `./assets/index-xxxxx.css`  
+- **ไม่ควร**เห็น request ไปที่ `main.tsx` หรือ `/src/...`
+
+---
+
+## รันทดสอบบนเครื่อง (Development)
+
+```bash
+cp .env.example .env
+# แก้ไข DATABASE_URL และ SESSION_SECRET (ถ้าจะใช้ Full-Stack)
+
+npm install --legacy-peer-deps
+npm run dev
+```
+
+เปิด http://localhost:3000
