@@ -1,3 +1,4 @@
+import { asset } from '../lib/assets';
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
@@ -32,7 +33,7 @@ import {
 } from 'recharts';
 import { useAuth } from '../contexts/AuthContext';
 import { showAlert } from '../lib/swal';
-import { formatThaiDate, resolveAssetUrl } from '../lib/utils';
+import { formatThaiDate } from '../lib/utils';
 import { AppModule, TadikaActivity, TadikaNews, TadikaNotification } from '../types/etadika';
 import { Button } from './ui/Primitives';
 import { OPEC_LOGO_URL, SystemWatermark } from './ui/SystemWatermark';
@@ -753,7 +754,7 @@ export function DashboardView({
               >
                 <div className="h-14 w-18 rounded-lg overflow-hidden bg-slate-100 shrink-0 border border-slate-200">
                   <img
-                    src={resolveAssetUrl(item.imageUrl, './src/assets/images/etadika_hero_banner_1796801019513.jpg')}
+                    src={item.imageUrl || asset('/src/assets/images/etadika_hero_banner_1796801019513.jpg')}
                     alt={item.title}
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-150"

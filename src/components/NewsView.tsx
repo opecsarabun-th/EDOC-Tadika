@@ -1,3 +1,4 @@
+import { asset } from '../lib/assets';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Download,
@@ -9,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { showAlert } from '../lib/swal';
-import { formatThaiDate, resolveAssetUrl } from '../lib/utils';
+import { formatThaiDate } from '../lib/utils';
 import { TadikaNews } from '../types/etadika';
 import {
   Button,
@@ -265,7 +266,7 @@ export function NewsView() {
             >
               <div className="aspect-video w-full bg-slate-100 overflow-hidden">
                 <img
-                  src={resolveAssetUrl(item.imageUrl, './src/assets/images/etadika_hero_banner_1796801019513.jpg')}
+                  src={item.imageUrl || asset('/src/assets/images/etadika_hero_banner_1796801019513.jpg')}
                   alt={item.title}
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"
@@ -335,7 +336,7 @@ export function NewsView() {
             {readingItem.imageUrl && (
               <div className="aspect-video w-full overflow-hidden rounded-lg border border-slate-200">
                 <img
-                  src={resolveAssetUrl(readingItem.imageUrl, './src/assets/images/etadika_hero_banner_1796801019513.jpg')}
+                  src={readingItem.imageUrl}
                   alt={readingItem.title}
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"

@@ -1,7 +1,7 @@
 -- ============================================================================
 -- E-TADIKA : ระบบสารสนเทศศูนย์การศึกษาอิสลามประจำมัสยิด (ตาดีกา)
--- PostgreSQL / Supabase SQL Schema & Initial Seed Data
--- วิธีใช้งาน: คัดลอกคำสั่ง SQL ทั้งหมดนี้ไปวางใน Supabase -> SQL Editor แล้วกด Run
+-- PostgreSQL / Supabase SQL Schema, Row Level Security, Storage & Initial Seed Data
+-- วิธีใช้งาน: คัดลอกคำสั่ง SQL ทั้งหมดนี้ไปวางใน Supabase -> SQL Editor แล้วกด Run (รันซ้ำได้)
 -- ============================================================================
 
 BEGIN;
@@ -39,7 +39,6 @@ CREATE TABLE IF NOT EXISTS public.users (
   email TEXT NOT NULL,
   full_name TEXT NOT NULL,
   phone TEXT,
-  password_hash TEXT,
   role TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('super_admin', 'agency_admin', 'center_admin', 'user')),
   permissions JSONB NOT NULL DEFAULT '[]'::jsonb,
   assigned_center_id INTEGER REFERENCES public.centers(id) ON DELETE SET NULL,
@@ -76,7 +75,7 @@ CREATE TABLE IF NOT EXISTS public.documents (
   file_type TEXT,
   file_mime TEXT,
   file_size INTEGER,
-  file_content_base64 TEXT,
+  file_path TEXT,
   document_date TEXT NOT NULL,
   downloads INTEGER NOT NULL DEFAULT 0,
   is_starred BOOLEAN NOT NULL DEFAULT FALSE,
@@ -93,7 +92,7 @@ CREATE TABLE IF NOT EXISTS public.news (
   content TEXT NOT NULL,
   image_url TEXT,
   attachment_name TEXT,
-  attachment_base64 TEXT,
+  attachment_path TEXT,
   attachment_mime TEXT,
   publish_date TEXT NOT NULL,
   is_published BOOLEAN NOT NULL DEFAULT TRUE,
@@ -477,5 +476,604 @@ SELECT
 FROM public.centers c
 WHERE c.code = 'TDK-PTN-001'
   AND NOT EXISTS (SELECT 1 FROM public.chat_messages LIMIT 1);
+
+COMMIT;
+
+-- ============================================================================
+-- ส่วนที่ 2: ความปลอดภัย (Supabase Auth + Row Level Security + Storage)
+-- ============================================================================
+BEGIN;
+
+CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;
+
+-- ปรับโครงสร้างสำหรับฐานข้อมูลที่เคยสร้างด้วยเวอร์ชันเดิม (ปลอดภัยหากรันซ้ำ)
+ALTER TABLE public.users     DROP COLUMN IF EXISTS password_hash;
+ALTER TABLE public.documents ADD COLUMN IF NOT EXISTS file_path TEXT;
+ALTER TABLE public.documents DROP COLUMN IF EXISTS file_content_base64;
+ALTER TABLE public.news      ADD COLUMN IF NOT EXISTS attachment_path TEXT;
+ALTER TABLE public.news      DROP COLUMN IF EXISTS attachment_base64;
+
+-- ---------------------------------------------------------------------------
+-- ฟังก์ชันช่วย: อ่านข้อมูลผู้ใช้ปัจจุบัน (เฉพาะบัญชีที่ยังเปิดใช้งาน)
+-- ---------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.my_role() RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT role FROM public.users WHERE uid = auth.uid()::text AND is_active LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.my_user_id() RETURNS INTEGER
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT id FROM public.users WHERE uid = auth.uid()::text AND is_active LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.my_center_id() RETURNS INTEGER
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT assigned_center_id FROM public.users WHERE uid = auth.uid()::text AND is_active LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.my_district() RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT assigned_district FROM public.users WHERE uid = auth.uid()::text AND is_active LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.my_name() RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT full_name FROM public.users WHERE uid = auth.uid()::text AND is_active LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_admin() RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(public.my_role() IN ('super_admin', 'agency_admin'), FALSE)
+$$;
+
+CREATE OR REPLACE FUNCTION public.is_staff() RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $$
+  SELECT COALESCE(public.my_role() IN ('super_admin', 'agency_admin', 'center_admin'), FALSE)
+$$;
+
+-- super_admin: ทุกอำเภอ | agency_admin: เฉพาะอำเภอที่รับผิดชอบ (ถ้าไม่ระบุ = ทุกอำเภอ)
+CREATE OR REPLACE FUNCTION public.district_ok(p_district TEXT) RETURNS BOOLEAN
+LANGUAGE sql STABLE AS $$
+  SELECT CASE public.my_role()
+    WHEN 'super_admin'  THEN TRUE
+    WHEN 'agency_admin' THEN (public.my_district() IS NULL OR p_district = public.my_district())
+    ELSE FALSE
+  END
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_view_doc(p_center_id INTEGER, p_visible_to TEXT) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT CASE
+    WHEN public.my_role() IS NULL THEN FALSE
+    WHEN public.my_role() IN ('super_admin', 'agency_admin') THEN TRUE
+    WHEN COALESCE(NULLIF(TRIM(p_visible_to), ''), 'all') = 'all' THEN TRUE
+    WHEN public.my_center_id() IS NOT NULL AND p_center_id = public.my_center_id() THEN TRUE
+    WHEN public.my_center_id() IS NOT NULL
+         AND TRIM(p_visible_to) = (SELECT code FROM public.centers WHERE id = public.my_center_id()) THEN TRUE
+    ELSE FALSE
+  END
+$$;
+
+CREATE OR REPLACE FUNCTION public.can_access_chat(p_center_id INTEGER) RETURNS BOOLEAN
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT CASE public.my_role()
+    WHEN 'super_admin'  THEN TRUE
+    WHEN 'agency_admin' THEN EXISTS (
+      SELECT 1 FROM public.centers c
+      WHERE c.id = p_center_id AND (public.my_district() IS NULL OR c.district = public.my_district())
+    )
+    ELSE (public.my_center_id() IS NOT NULL AND p_center_id = public.my_center_id())
+  END
+$$;
+
+-- ---------------------------------------------------------------------------
+-- เปิด RLS ทุกตาราง
+-- ---------------------------------------------------------------------------
+ALTER TABLE public.centers         ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.users           ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.login_logs      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.documents       ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.news            ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.activities      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.chat_messages   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.notifications   ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs      ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.system_settings ENABLE ROW LEVEL SECURITY;
+
+-- ผู้ใช้ที่ยังไม่เข้าสู่ระบบ (anon) ห้ามเข้าถึงตารางโดยตรง ใช้ได้เฉพาะ RPC ที่เปิดไว้
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO authenticated;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO authenticated;
+
+-- centers
+DROP POLICY IF EXISTS centers_select ON public.centers;
+DROP POLICY IF EXISTS centers_insert ON public.centers;
+DROP POLICY IF EXISTS centers_update ON public.centers;
+DROP POLICY IF EXISTS centers_delete ON public.centers;
+CREATE POLICY centers_select ON public.centers FOR SELECT TO authenticated USING (
+  CASE public.my_role()
+    WHEN 'super_admin'  THEN TRUE
+    WHEN 'agency_admin' THEN public.district_ok(district)
+    WHEN 'center_admin' THEN id = public.my_center_id()
+    WHEN 'user'         THEN TRUE
+    ELSE FALSE
+  END
+);
+CREATE POLICY centers_insert ON public.centers FOR INSERT TO authenticated
+  WITH CHECK (public.is_admin() AND public.district_ok(district));
+CREATE POLICY centers_update ON public.centers FOR UPDATE TO authenticated
+  USING (
+    (public.is_admin() AND public.district_ok(district))
+    OR (public.my_role() = 'center_admin' AND id = public.my_center_id())
+  )
+  WITH CHECK (
+    (public.is_admin() AND public.district_ok(district))
+    OR (public.my_role() = 'center_admin' AND id = public.my_center_id())
+  );
+CREATE POLICY centers_delete ON public.centers FOR DELETE TO authenticated
+  USING (public.is_admin() AND public.district_ok(district));
+
+-- users (เขียนผ่านฟังก์ชัน admin_* เท่านั้น)
+DROP POLICY IF EXISTS users_select ON public.users;
+CREATE POLICY users_select ON public.users FOR SELECT TO authenticated USING (
+  uid = auth.uid()::text
+  OR public.my_role() = 'super_admin'
+  OR (public.my_role() = 'agency_admin' AND role <> 'super_admin')
+);
+
+-- login_logs / audit_logs (อ่านได้เฉพาะผู้ดูแล, เขียนผ่านฟังก์ชัน)
+DROP POLICY IF EXISTS login_logs_select ON public.login_logs;
+CREATE POLICY login_logs_select ON public.login_logs FOR SELECT TO authenticated USING (public.is_admin());
+DROP POLICY IF EXISTS audit_logs_select ON public.audit_logs;
+CREATE POLICY audit_logs_select ON public.audit_logs FOR SELECT TO authenticated USING (public.is_admin());
+
+-- documents
+DROP POLICY IF EXISTS documents_select ON public.documents;
+DROP POLICY IF EXISTS documents_insert ON public.documents;
+DROP POLICY IF EXISTS documents_update ON public.documents;
+DROP POLICY IF EXISTS documents_delete ON public.documents;
+CREATE POLICY documents_select ON public.documents FOR SELECT TO authenticated
+  USING (public.can_view_doc(center_id, visible_to));
+CREATE POLICY documents_insert ON public.documents FOR INSERT TO authenticated WITH CHECK (
+  public.is_admin()
+  OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id())
+);
+CREATE POLICY documents_update ON public.documents FOR UPDATE TO authenticated
+  USING (
+    public.is_admin()
+    OR (public.my_role() = 'center_admin'
+        AND (center_id = public.my_center_id() OR uploaded_by_user_id = public.my_user_id()))
+  )
+  WITH CHECK (
+    public.is_admin()
+    OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id())
+  );
+CREATE POLICY documents_delete ON public.documents FOR DELETE TO authenticated USING (
+  public.is_admin()
+  OR (public.my_role() = 'center_admin'
+      AND (center_id = public.my_center_id() OR uploaded_by_user_id = public.my_user_id()))
+);
+
+-- news
+DROP POLICY IF EXISTS news_select ON public.news;
+DROP POLICY IF EXISTS news_insert ON public.news;
+DROP POLICY IF EXISTS news_update ON public.news;
+DROP POLICY IF EXISTS news_delete ON public.news;
+CREATE POLICY news_select ON public.news FOR SELECT TO authenticated
+  USING (public.my_role() IS NOT NULL AND (public.my_role() <> 'user' OR is_published));
+CREATE POLICY news_insert ON public.news FOR INSERT TO authenticated WITH CHECK (
+  public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id())
+);
+CREATE POLICY news_update ON public.news FOR UPDATE TO authenticated
+  USING (public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id()))
+  WITH CHECK (public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id()));
+CREATE POLICY news_delete ON public.news FOR DELETE TO authenticated
+  USING (public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id()));
+
+-- activities
+DROP POLICY IF EXISTS activities_select ON public.activities;
+DROP POLICY IF EXISTS activities_insert ON public.activities;
+DROP POLICY IF EXISTS activities_update ON public.activities;
+DROP POLICY IF EXISTS activities_delete ON public.activities;
+CREATE POLICY activities_select ON public.activities FOR SELECT TO authenticated USING (public.my_role() IS NOT NULL);
+CREATE POLICY activities_insert ON public.activities FOR INSERT TO authenticated WITH CHECK (
+  public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id())
+);
+CREATE POLICY activities_update ON public.activities FOR UPDATE TO authenticated
+  USING (public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id()))
+  WITH CHECK (public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id()));
+CREATE POLICY activities_delete ON public.activities FOR DELETE TO authenticated
+  USING (public.is_admin() OR (public.my_role() = 'center_admin' AND center_id = public.my_center_id()));
+
+-- chat_messages (อ่านสถานะ "อ่านแล้ว" ผ่านฟังก์ชัน mark_chat_read)
+DROP POLICY IF EXISTS chat_select ON public.chat_messages;
+DROP POLICY IF EXISTS chat_insert ON public.chat_messages;
+CREATE POLICY chat_select ON public.chat_messages FOR SELECT TO authenticated
+  USING (public.can_access_chat(center_id));
+CREATE POLICY chat_insert ON public.chat_messages FOR INSERT TO authenticated WITH CHECK (
+  public.can_access_chat(center_id)
+  AND sender_user_id = public.my_user_id()
+  AND sender_name = public.my_name()
+  AND sender_role = CASE WHEN public.is_admin() THEN 'admin' ELSE 'center' END
+);
+
+-- notifications
+DROP POLICY IF EXISTS notifications_select ON public.notifications;
+CREATE POLICY notifications_select ON public.notifications FOR SELECT TO authenticated
+  USING (public.my_role() IS NOT NULL);
+
+-- system_settings
+DROP POLICY IF EXISTS settings_select ON public.system_settings;
+DROP POLICY IF EXISTS settings_insert ON public.system_settings;
+DROP POLICY IF EXISTS settings_update ON public.system_settings;
+CREATE POLICY settings_select ON public.system_settings FOR SELECT TO authenticated USING (public.my_role() IS NOT NULL);
+CREATE POLICY settings_insert ON public.system_settings FOR INSERT TO authenticated WITH CHECK (public.my_role() = 'super_admin');
+CREATE POLICY settings_update ON public.system_settings FOR UPDATE TO authenticated
+  USING (public.my_role() = 'super_admin') WITH CHECK (public.my_role() = 'super_admin');
+
+-- ---------------------------------------------------------------------------
+-- ฟังก์ชัน RPC
+-- ---------------------------------------------------------------------------
+
+-- อีเมลภายในที่ใช้กับ Supabase Auth (ผู้ใช้ล็อกอินด้วย username ไม่ต้องรู้อีเมลนี้)
+CREATE OR REPLACE FUNCTION public.auth_email_for(p_username TEXT) RETURNS TEXT
+LANGUAGE sql IMMUTABLE AS $$ SELECT lower(trim(p_username)) || '@etadika.local' $$;
+
+-- สร้างบัญชีใน auth.users (ใช้ภายในเท่านั้น)
+CREATE OR REPLACE FUNCTION public._create_auth_user(p_username TEXT, p_password TEXT, p_active BOOLEAN DEFAULT TRUE)
+RETURNS UUID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, extensions AS $$
+DECLARE
+  v_id UUID := gen_random_uuid();
+  v_email TEXT := public.auth_email_for(p_username);
+BEGIN
+  INSERT INTO auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, email_change, email_change_token_new, recovery_token, banned_until
+  ) VALUES (
+    '00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated', v_email,
+    crypt(p_password, gen_salt('bf')), NOW(),
+    '{"provider":"email","providers":["email"]}'::jsonb, '{}'::jsonb, NOW(), NOW(),
+    '', '', '', '', CASE WHEN p_active THEN NULL ELSE 'infinity'::timestamptz END
+  );
+  INSERT INTO auth.identities (id, user_id, provider_id, identity_data, provider, last_sign_in_at, created_at, updated_at)
+  VALUES (gen_random_uuid(), v_id, v_id::text,
+          jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', TRUE),
+          'email', NOW(), NOW(), NOW());
+  RETURN v_id;
+END;
+$$;
+REVOKE ALL ON FUNCTION public._create_auth_user(TEXT, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated;
+
+-- ข้อมูลสถานะระบบ/ตราสัญลักษณ์ (เรียกได้ก่อนล็อกอิน)
+CREATE OR REPLACE FUNCTION public.get_bootstrap() RETURNS JSONB
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT jsonb_build_object(
+    'hasSuperAdmin', EXISTS (SELECT 1 FROM public.users WHERE role = 'super_admin'),
+    'hasPasswordAdmin', EXISTS (SELECT 1 FROM public.users WHERE role = 'super_admin'),
+    'settings', COALESCE((SELECT value FROM public.system_settings WHERE key = 'general'),
+      '{"systemName":"E-TADIKA","systemSubtitle":"ระบบสารสนเทศศูนย์การศึกษาอิสลามประจำมัสยิด (ตาดีกา)","agencyName":"สำนักงานการศึกษาเอกชนจังหวัดชายแดนภาคใต้","academicYear":"2569","logoUrl":"/assets/aistudio/image_ac7d958d.png"}'::jsonb),
+    'locations', COALESCE((SELECT value FROM public.system_settings WHERE key = 'locations'), '{"provinces":[]}'::jsonb)
+  )
+$$;
+
+-- แปลง username/อีเมล -> อีเมลสำหรับ Supabase Auth (คืน NULL หากไม่พบ)
+CREATE OR REPLACE FUNCTION public.resolve_login_email(p_identifier TEXT) RETURNS TEXT
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT public.auth_email_for(u.username)
+  FROM public.users u
+  WHERE u.username IS NOT NULL
+    AND (lower(u.username) = lower(trim(p_identifier)) OR lower(u.email) = lower(trim(p_identifier)))
+  LIMIT 1
+$$;
+
+-- ตั้งค่า Super Admin คนแรก (ทำได้ครั้งเดียว ล็อกเมื่อมี Super Admin แล้ว)
+CREATE OR REPLACE FUNCTION public.claim_initial_admin(
+  p_username TEXT, p_password TEXT, p_full_name TEXT, p_email TEXT
+) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, extensions AS $$
+DECLARE
+  v_username TEXT := lower(trim(COALESCE(p_username, '')));
+  v_uid UUID;
+  v_user_id INTEGER;
+  v_name TEXT := COALESCE(NULLIF(trim(p_full_name), ''), 'ผู้ดูแลระบบหลัก (Super Admin)');
+BEGIN
+  PERFORM pg_advisory_xact_lock(7001);
+  IF length(v_username) < 3 OR length(COALESCE(p_password, '')) < 6 THEN
+    RAISE EXCEPTION 'ชื่อผู้ใช้งานต้องมีอย่างน้อย 3 ตัวอักษร และรหัสผ่านอย่างน้อย 6 ตัวอักษร' USING ERRCODE = '22023';
+  END IF;
+  IF v_username !~ '^[a-z0-9._-]+$' THEN
+    RAISE EXCEPTION 'ชื่อผู้ใช้งานใช้ได้เฉพาะ a-z 0-9 . _ -' USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.users WHERE role = 'super_admin') THEN
+    RAISE EXCEPTION 'ระบบได้ตั้งค่าผู้ดูแลระบบหลักแล้ว กรุณาเข้าสู่ระบบตามปกติ' USING ERRCODE = '42501';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.users WHERE lower(username) = v_username) THEN
+    RAISE EXCEPTION 'ชื่อผู้ใช้งานนี้ถูกใช้งานแล้ว' USING ERRCODE = '23505';
+  END IF;
+
+  v_uid := public._create_auth_user(v_username, p_password, TRUE);
+  INSERT INTO public.users (uid, username, email, full_name, role, permissions, is_active)
+  VALUES (v_uid::text, v_username,
+          COALESCE(NULLIF(lower(trim(p_email)), ''), v_username || '@etadika.local'),
+          v_name, 'super_admin',
+          '["centers","users","documents","news","activities","reports","settings"]'::jsonb, TRUE)
+  RETURNING id INTO v_user_id;
+
+  INSERT INTO public.audit_logs (user_id, actor_name, entity_type, entity_id, action, details)
+  VALUES (v_user_id, v_name, 'user', v_user_id::text, 'create', 'ตั้งค่าบัญชี Super Admin เริ่มต้น (' || v_username || ')');
+END;
+$$;
+
+-- บันทึกการเข้าสู่ระบบ + ตรวจสอบสถานะบัญชี (เรียกหลัง signInWithPassword สำเร็จ)
+CREATE OR REPLACE FUNCTION public.record_login(p_method TEXT DEFAULT 'password') RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_row public.users;
+BEGIN
+  SELECT * INTO v_row FROM public.users WHERE uid = auth.uid()::text;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบบัญชีผู้ใช้งานในระบบ' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT v_row.is_active THEN
+    RAISE EXCEPTION 'บัญชีผู้ใช้งานนี้ถูกระงับการใช้งาน กรุณาติดต่อผู้ดูแลระบบ' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.users SET last_login_at = NOW() WHERE id = v_row.id RETURNING * INTO v_row;
+  INSERT INTO public.login_logs (user_id, username_or_email, role, method)
+  VALUES (v_row.id, COALESCE(v_row.username, v_row.email), v_row.role, COALESCE(p_method, 'password'));
+  RETURN to_jsonb(v_row);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.record_audit(
+  p_entity_type TEXT, p_entity_id TEXT, p_action TEXT, p_details TEXT
+) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF public.my_role() IS NULL THEN RETURN; END IF;
+  INSERT INTO public.audit_logs (user_id, actor_name, entity_type, entity_id, action, details)
+  VALUES (public.my_user_id(), public.my_name(), p_entity_type, p_entity_id, p_action, p_details);
+END;
+$$;
+
+-- จัดการผู้ใช้ (super_admin / agency_admin)
+CREATE OR REPLACE FUNCTION public.admin_create_user(p_data JSONB) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, extensions AS $$
+DECLARE
+  v_role TEXT := COALESCE(NULLIF(p_data->>'role', ''), 'user');
+  v_username TEXT := lower(trim(COALESCE(p_data->>'username', '')));
+  v_password TEXT := COALESCE(p_data->>'password', '');
+  v_active BOOLEAN := COALESCE((p_data->>'isActive')::boolean, TRUE);
+  v_uid UUID;
+  v_row public.users;
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'คุณไม่มีสิทธิ์ดำเนินการในส่วนนี้' USING ERRCODE = '42501';
+  END IF;
+  IF v_role NOT IN ('super_admin', 'agency_admin', 'center_admin', 'user') THEN
+    RAISE EXCEPTION 'บทบาทผู้ใช้งานไม่ถูกต้อง' USING ERRCODE = '22023';
+  END IF;
+  IF v_role = 'super_admin' AND public.my_role() <> 'super_admin' THEN
+    RAISE EXCEPTION 'ไม่มีสิทธิ์สร้างบัญชี Super Admin' USING ERRCODE = '42501';
+  END IF;
+  IF v_username = '' OR trim(COALESCE(p_data->>'email', '')) = '' OR trim(COALESCE(p_data->>'fullName', '')) = '' THEN
+    RAISE EXCEPTION 'กรุณาระบุชื่อผู้ใช้งาน อีเมล และชื่อ-นามสกุล' USING ERRCODE = '22023';
+  END IF;
+  IF v_username !~ '^[a-z0-9._-]+$' THEN
+    RAISE EXCEPTION 'ชื่อผู้ใช้งานใช้ได้เฉพาะ a-z 0-9 . _ -' USING ERRCODE = '22023';
+  END IF;
+  IF length(v_password) < 6 THEN
+    RAISE EXCEPTION 'รหัสผ่านต้องมีความยาวอย่างน้อย 6 ตัวอักษร' USING ERRCODE = '22023';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.users WHERE lower(username) = v_username) THEN
+    RAISE EXCEPTION 'ชื่อผู้ใช้งานนี้ถูกใช้งานแล้ว' USING ERRCODE = '23505';
+  END IF;
+
+  v_uid := public._create_auth_user(v_username, v_password, v_active);
+  INSERT INTO public.users (uid, username, email, full_name, phone, role, permissions, assigned_center_id, assigned_district, is_active)
+  VALUES (
+    v_uid::text, v_username, lower(trim(p_data->>'email')), trim(p_data->>'fullName'),
+    NULLIF(trim(COALESCE(p_data->>'phone', '')), ''), v_role,
+    CASE WHEN jsonb_typeof(p_data->'permissions') = 'array' THEN p_data->'permissions' ELSE '[]'::jsonb END,
+    NULLIF(p_data->>'assignedCenterId', '')::integer,
+    NULLIF(trim(COALESCE(p_data->>'assignedDistrict', '')), ''),
+    v_active
+  ) RETURNING * INTO v_row;
+
+  PERFORM public.record_audit('user', v_row.id::text, 'create',
+    'เพิ่มผู้ใช้งาน: ' || v_row.full_name || ' (' || v_row.role || ')');
+  RETURN to_jsonb(v_row);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_update_user(p_id INTEGER, p_changes JSONB) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth, extensions AS $$
+DECLARE
+  v_old public.users;
+  v_new public.users;
+  v_username TEXT;
+  v_role TEXT;
+  v_pw TEXT := COALESCE(p_changes->>'password', '');
+BEGIN
+  IF NOT public.is_admin() THEN
+    RAISE EXCEPTION 'คุณไม่มีสิทธิ์ดำเนินการในส่วนนี้' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_old FROM public.users WHERE id = p_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบผู้ใช้งาน' USING ERRCODE = 'P0002';
+  END IF;
+  IF public.my_role() <> 'super_admin' AND v_old.role = 'super_admin' THEN
+    RAISE EXCEPTION 'ไม่มีสิทธิ์แก้ไขบัญชี Super Admin' USING ERRCODE = '42501';
+  END IF;
+
+  v_role := COALESCE(NULLIF(p_changes->>'role', ''), v_old.role);
+  IF v_role NOT IN ('super_admin', 'agency_admin', 'center_admin', 'user') THEN
+    RAISE EXCEPTION 'บทบาทผู้ใช้งานไม่ถูกต้อง' USING ERRCODE = '22023';
+  END IF;
+  IF public.my_role() <> 'super_admin' AND v_role = 'super_admin' THEN
+    RAISE EXCEPTION 'ไม่มีสิทธิ์เลื่อนระดับเป็น Super Admin' USING ERRCODE = '42501';
+  END IF;
+
+  v_username := lower(trim(COALESCE(NULLIF(p_changes->>'username', ''), v_old.username)));
+  IF v_username IS DISTINCT FROM v_old.username THEN
+    IF v_username !~ '^[a-z0-9._-]+$' THEN
+      RAISE EXCEPTION 'ชื่อผู้ใช้งานใช้ได้เฉพาะ a-z 0-9 . _ -' USING ERRCODE = '22023';
+    END IF;
+    IF EXISTS (SELECT 1 FROM public.users WHERE lower(username) = v_username AND id <> p_id) THEN
+      RAISE EXCEPTION 'ชื่อผู้ใช้งานนี้ถูกใช้งานแล้ว' USING ERRCODE = '23505';
+    END IF;
+  END IF;
+
+  UPDATE public.users SET
+    username = v_username,
+    email = COALESCE(NULLIF(lower(trim(p_changes->>'email')), ''), email),
+    full_name = COALESCE(NULLIF(trim(p_changes->>'fullName'), ''), full_name),
+    phone = CASE WHEN p_changes ? 'phone' THEN NULLIF(trim(COALESCE(p_changes->>'phone', '')), '') ELSE phone END,
+    role = v_role,
+    permissions = CASE WHEN jsonb_typeof(p_changes->'permissions') = 'array' THEN p_changes->'permissions' ELSE permissions END,
+    assigned_center_id = CASE WHEN p_changes ? 'assignedCenterId' THEN NULLIF(p_changes->>'assignedCenterId', '')::integer ELSE assigned_center_id END,
+    assigned_district = CASE WHEN p_changes ? 'assignedDistrict' THEN NULLIF(trim(COALESCE(p_changes->>'assignedDistrict', '')), '') ELSE assigned_district END,
+    is_active = CASE WHEN p_changes ? 'isActive' THEN (p_changes->>'isActive')::boolean ELSE is_active END
+  WHERE id = p_id RETURNING * INTO v_new;
+
+  UPDATE auth.users SET
+    email = public.auth_email_for(v_new.username),
+    encrypted_password = CASE WHEN length(v_pw) >= 6 THEN crypt(v_pw, gen_salt('bf')) ELSE encrypted_password END,
+    banned_until = CASE WHEN v_new.is_active THEN NULL ELSE 'infinity'::timestamptz END,
+    updated_at = NOW()
+  WHERE id = v_new.uid::uuid;
+  UPDATE auth.identities SET
+    identity_data = jsonb_set(identity_data, '{email}', to_jsonb(public.auth_email_for(v_new.username))),
+    updated_at = NOW()
+  WHERE user_id = v_new.uid::uuid AND provider = 'email';
+
+  PERFORM public.record_audit('user', p_id::text, 'update',
+    'แก้ไขข้อมูลผู้ใช้งาน: ' || v_new.full_name || ' (สถานะ: ' ||
+    CASE WHEN v_new.is_active THEN 'เปิดใช้งาน' ELSE 'ระงับบัญชี' END || ')');
+  RETURN to_jsonb(v_new);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.admin_delete_user(p_id INTEGER) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, auth AS $$
+DECLARE
+  v_old public.users;
+BEGIN
+  IF public.my_role() IS DISTINCT FROM 'super_admin' THEN
+    RAISE EXCEPTION 'คุณไม่มีสิทธิ์ดำเนินการในส่วนนี้' USING ERRCODE = '42501';
+  END IF;
+  IF p_id = public.my_user_id() THEN
+    RAISE EXCEPTION 'ไม่สามารถลบบัญชีของตนเองที่กำลังใช้งานอยู่ได้' USING ERRCODE = '22023';
+  END IF;
+  SELECT * INTO v_old FROM public.users WHERE id = p_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบบัญชีผู้ใช้งาน' USING ERRCODE = 'P0002';
+  END IF;
+  DELETE FROM public.users WHERE id = p_id;
+  DELETE FROM auth.users WHERE id = v_old.uid::uuid;
+  PERFORM public.record_audit('user', p_id::text, 'delete', 'ลบบัญชีผู้ใช้งาน: ' || v_old.full_name);
+END;
+$$;
+
+-- เอกสาร: ติดดาว / นับการดาวน์โหลด
+CREATE OR REPLACE FUNCTION public.toggle_doc_star(p_id INTEGER, p_value BOOLEAN DEFAULT NULL) RETURNS JSONB
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_doc public.documents;
+BEGIN
+  SELECT * INTO v_doc FROM public.documents WHERE id = p_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบเอกสาร' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.can_view_doc(v_doc.center_id, v_doc.visible_to) THEN
+    RAISE EXCEPTION 'ไม่มีสิทธิ์เข้าถึงเอกสารนี้' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.documents SET is_starred = COALESCE(p_value, NOT is_starred) WHERE id = p_id RETURNING * INTO v_doc;
+  RETURN jsonb_build_object('id', v_doc.id, 'isStarred', v_doc.is_starred);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.increment_doc_downloads(p_id INTEGER) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE
+  v_doc public.documents;
+BEGIN
+  SELECT * INTO v_doc FROM public.documents WHERE id = p_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'ไม่พบเอกสาร' USING ERRCODE = 'P0002';
+  END IF;
+  IF NOT public.can_view_doc(v_doc.center_id, v_doc.visible_to) THEN
+    RAISE EXCEPTION 'ไม่มีสิทธิ์ดาวน์โหลดเอกสารของศูนย์อื่น' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.documents SET downloads = downloads + 1 WHERE id = p_id;
+END;
+$$;
+
+-- แชท / การแจ้งเตือน: ทำเครื่องหมายอ่านแล้ว
+CREATE OR REPLACE FUNCTION public.mark_chat_read(p_center_id INTEGER) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF NOT public.can_access_chat(p_center_id) THEN
+    RAISE EXCEPTION 'ไม่มีสิทธิ์เข้าถึงแชทของศูนย์นี้' USING ERRCODE = '42501';
+  END IF;
+  UPDATE public.chat_messages SET is_read = TRUE
+  WHERE center_id = p_center_id AND is_read = FALSE
+    AND sender_role = CASE WHEN public.is_admin() THEN 'center' ELSE 'admin' END;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.mark_notifications_read(p_ids INTEGER[] DEFAULT NULL) RETURNS VOID
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+BEGIN
+  IF public.my_role() IS NULL THEN RETURN; END IF;
+  UPDATE public.notifications SET is_read = TRUE WHERE p_ids IS NULL OR id = ANY (p_ids);
+END;
+$$;
+
+-- สิทธิ์เรียกใช้ฟังก์ชัน
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.get_bootstrap()                    TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.resolve_login_email(TEXT)          TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.claim_initial_admin(TEXT, TEXT, TEXT, TEXT) TO anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.record_login(TEXT)                 TO authenticated;
+GRANT EXECUTE ON FUNCTION public.record_audit(TEXT, TEXT, TEXT, TEXT) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_create_user(JSONB)           TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_update_user(INTEGER, JSONB)  TO authenticated;
+GRANT EXECUTE ON FUNCTION public.admin_delete_user(INTEGER)         TO authenticated;
+GRANT EXECUTE ON FUNCTION public.toggle_doc_star(INTEGER, BOOLEAN)  TO authenticated;
+GRANT EXECUTE ON FUNCTION public.increment_doc_downloads(INTEGER)   TO authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_chat_read(INTEGER)            TO authenticated;
+GRANT EXECUTE ON FUNCTION public.mark_notifications_read(INTEGER[]) TO authenticated;
+-- ฟังก์ชันช่วยที่ใช้ใน RLS policy ต้องให้ authenticated เรียกได้
+GRANT EXECUTE ON FUNCTION public.my_role(), public.my_user_id(), public.my_center_id(), public.my_district(),
+  public.my_name(), public.is_admin(), public.is_staff(), public.district_ok(TEXT),
+  public.can_view_doc(INTEGER, TEXT), public.can_access_chat(INTEGER), public.auth_email_for(TEXT)
+  TO authenticated;
+REVOKE EXECUTE ON FUNCTION public._create_auth_user(TEXT, TEXT, BOOLEAN) FROM PUBLIC, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Supabase Storage: documents (ส่วนตัว) / media (สาธารณะ: รูปข่าว/กิจกรรม)
+-- ---------------------------------------------------------------------------
+INSERT INTO storage.buckets (id, name, public, file_size_limit)
+VALUES ('documents', 'documents', FALSE, 5242880), ('media', 'media', TRUE, 5242880)
+ON CONFLICT (id) DO UPDATE SET public = EXCLUDED.public, file_size_limit = EXCLUDED.file_size_limit;
+
+DROP POLICY IF EXISTS etadika_documents_read   ON storage.objects;
+DROP POLICY IF EXISTS etadika_storage_insert   ON storage.objects;
+DROP POLICY IF EXISTS etadika_storage_delete   ON storage.objects;
+
+-- อ่านไฟล์ได้เมื่อมีสิทธิ์เห็นแถวเอกสาร/ข่าวที่อ้างถึงไฟล์นั้น (RLS ของตารางทำงานภายใน)
+CREATE POLICY etadika_documents_read ON storage.objects FOR SELECT TO authenticated USING (
+  bucket_id = 'documents' AND (
+    EXISTS (SELECT 1 FROM public.documents d WHERE d.file_path = storage.objects.name)
+    OR EXISTS (SELECT 1 FROM public.news n WHERE n.attachment_path = storage.objects.name)
+  )
+);
+CREATE POLICY etadika_storage_insert ON storage.objects FOR INSERT TO authenticated
+  WITH CHECK (bucket_id IN ('documents', 'media') AND public.is_staff());
+CREATE POLICY etadika_storage_delete ON storage.objects FOR DELETE TO authenticated
+  USING (bucket_id IN ('documents', 'media') AND public.is_staff());
 
 COMMIT;

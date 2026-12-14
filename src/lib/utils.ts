@@ -5,15 +5,6 @@ export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
-export function resolveAssetUrl(url?: string | null, fallback = './assets/aistudio/image_ac7d958d.png'): string {
-  const raw = (url || '').trim();
-  if (!raw) return fallback;
-  if (raw.startsWith('/assets/') || raw.startsWith('/src/assets/')) {
-    return `.${raw}`;
-  }
-  return raw;
-}
-
 export function formatThaiDate(dateStr?: string | Date | null): string {
   if (!dateStr) return '-';
   const d = typeof dateStr === 'string' ? new Date(dateStr) : dateStr;
