@@ -1,0 +1,260 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Sarabun", system-ui, -apple-system, sans-serif;
+  --font-display: "Prompt", "Sarabun", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+@layer base {
+  html {
+    font-size: clamp(13.5px, 12.6px + 0.24vw, 16px);
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #f8fafc;
+    color: #0f172a;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Fluid Typography Helpers */
+.fluid-h1 {
+  font-size: clamp(1.125rem, 0.95rem + 1.05vw, 1.625rem);
+  line-height: 1.3;
+}
+
+.fluid-h2 {
+  font-size: clamp(1.05rem, 0.92rem + 0.65vw, 1.375rem);
+  line-height: 1.35;
+}
+
+.fluid-kpi {
+  font-size: clamp(1.45rem, 1.15rem + 1.1vw, 1.95rem);
+  line-height: 1.15;
+}
+
+.pb-safe {
+  padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Ultra-Modern SweetAlert2 Glassmorphic & Gradient Theme */
+@keyframes etadikaSwalPopIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes etadikaSwalPopOut {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+}
+
+.etadika-swal-show {
+  animation: etadikaSwalPopIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.etadika-swal-hide {
+  animation: etadikaSwalPopOut 0.16s ease-in forwards;
+}
+
+.swal2-container.etadika-swal-container {
+  backdrop-filter: blur(8px);
+  background: rgba(15, 23, 42, 0.42) !important;
+  padding: 1rem;
+}
+
+.etadika-swal-popup {
+  position: relative;
+  overflow: hidden;
+  border-radius: 1.5rem !important;
+  border: 1px solid rgba(226, 232, 240, 0.9) !important;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.98) 0%, rgba(248, 250, 252, 0.96) 100%) !important;
+  box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(16, 185, 129, 0.08) !important;
+  padding: 2rem 1.75rem 1.75rem !important;
+  font-family: var(--font-sans) !important;
+  max-width: 28rem !important;
+}
+
+.etadika-swal-popup::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 4px;
+  background: linear-gradient(90deg, #059669, #0ea5e9, #6366f1);
+}
+
+.etadika-swal-popup::after {
+  content: "";
+  position: absolute;
+  right: -2rem;
+  bottom: -2rem;
+  width: 7.5rem;
+  height: 7.5rem;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgba(16, 185, 129, 0.08) 0%, transparent 70%);
+  pointer-events: none;
+}
+
+.etadika-swal-title {
+  font-family: var(--font-display) !important;
+  font-size: 1.25rem !important;
+  font-weight: 700 !important;
+  color: #0f172a !important;
+  line-height: 1.4 !important;
+  padding: 0.25rem 0 0 !important;
+}
+
+.etadika-swal-text {
+  font-family: var(--font-sans) !important;
+  font-size: 0.925rem !important;
+  color: #475569 !important;
+  line-height: 1.65 !important;
+  margin-top: 0.5rem !important;
+}
+
+.etadika-swal-icon {
+  margin: 0.25rem auto 0.75rem !important;
+  transform: scale(0.92);
+}
+
+.etadika-swal-actions {
+  gap: 0.65rem !important;
+  margin-top: 1.5rem !important;
+  width: 100%;
+  justify-content: center;
+}
+
+.etadika-swal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  padding: 0.55rem 1.35rem;
+  border-radius: 0.85rem;
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, filter 0.14s ease;
+  border: 1px solid transparent;
+}
+
+.etadika-swal-btn:hover {
+  transform: translateY(-1px);
+}
+
+.etadika-swal-btn:active {
+  transform: translateY(0);
+}
+
+.etadika-swal-btn-primary {
+  background: linear-gradient(135deg, #059669, #0d9488);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px rgba(5, 150, 105, 0.45);
+}
+
+.etadika-swal-btn-danger {
+  background: linear-gradient(135deg, #e11d48, #dc2626);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px rgba(225, 29, 72, 0.45);
+}
+
+.etadika-swal-btn-amber {
+  background: linear-gradient(135deg, #d97706, #ea580c);
+  color: #ffffff;
+  box-shadow: 0 8px 18px -6px rgba(217, 119, 6, 0.45);
+}
+
+.etadika-swal-btn-cancel {
+  background: #ffffff;
+  color: #475569;
+  border-color: #cbd5e1;
+}
+
+.etadika-swal-btn-cancel:hover {
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+/* Modern Glassmorphic Toast */
+.etadika-swal-toast {
+  border-radius: 1rem !important;
+  border: 1px solid rgba(226, 232, 240, 0.95) !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  backdrop-filter: blur(12px) !important;
+  box-shadow: 0 18px 36px -10px rgba(15, 23, 42, 0.18) !important;
+  padding: 0.75rem 1rem !important;
+  font-family: var(--font-sans) !important;
+  overflow: hidden !important;
+}
+
+.etadika-swal-toast-title {
+  font-family: var(--font-display) !important;
+  font-size: 0.875rem !important;
+  font-weight: 600 !important;
+  color: #0f172a !important;
+}
+
+.etadika-swal-toast-text {
+  font-size: 0.78rem !important;
+  color: #475569 !important;
+}
+
+.etadika-swal-timer-bar {
+  background: linear-gradient(90deg, #10b981, #0ea5e9) !important;
+  height: 3px !important;
+}
+
+.etadika-swal-toast-close {
+  color: #94a3b8 !important;
+  font-size: 1.15rem !important;
+}
+
+@media print {
+  aside,
+  header,
+  nav.mobile-bottom-nav,
+  .no-print {
+    display: none !important;
+  }
+  main {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+  }
+  body {
+    background-color: #ffffff !important;
+  }
+}

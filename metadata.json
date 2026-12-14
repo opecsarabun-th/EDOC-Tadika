@@ -1,8 +1,6 @@
 {
-  "name": "ระบบคลังเอกสาร สช.อำเภอธารโต",
-  "description": "ระบบคลังไฟล์งานธุรการ สำนักงานการศึกษาเอกชนอำเภอธารโต",
+  "name": "E-TADIKA",
+  "description": "ระบบสารสนเทศศูนย์การศึกษาอิสลามประจำมัสยิด (ตาดีกา) สำหรับบริหารจัดการข้อมูลศูนย์ เอกสาร ข่าวสาร กิจกรรม และรายงานสถิติ",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

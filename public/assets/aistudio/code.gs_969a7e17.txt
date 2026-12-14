@@ -1,0 +1,551 @@
+// ==========================================
+// ไฟล์ Code.gs สำหรับฝั่ง Backend ของ Google Apps Script
+// ==========================================
+
+function doGet(e) {
+  // นำไฟล์ Index.html มาแสดงเป็นหน้าเว็บ (Frontend)
+  return HtmlService.createTemplateFromFile('Index')
+    .evaluate()
+    .setTitle('ระบบคลังเอกสาร สช.อำเภอธารโต')
+    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL)
+    .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+}
+
+// ฟังก์ชันสำหรับแยกไฟล์ HTML ย่อย
+function include(filename) {
+  return HtmlService.createHtmlOutputFromFile(filename).getContent();
+}
+
+// 1. ฟังก์ชันนี้ใช้สำหรับ "สร้างฐานข้อมูลอัตโนมัติ"
+// ให้กดเลือกฟังก์ชัน setup แล้วกด "เรียกใช้" (Run) ใน GAS แค่ครั้งแรกครั้งเดียว
+function setup() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheetsConfig = {
+    'Users': ['id', 'schoolCode', 'schoolName', 'role'],
+    'Categories': ['id', 'name'],
+    'Documents': ['id', 'docNumber', 'title', 'categoryId', 'categoryName', 'year', 'description', 'fileUrl', 'publisher', 'dateAdded', 'downloads', 'isStarred'],
+    'ChatMessages': ['id', 'schoolCode', 'text', 'sender', 'timestamp']
+  };
+
+  for (const [sheetName, headers] of Object.entries(sheetsConfig)) {
+    let sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+      sheet.appendRow(headers);
+      
+      // เพิ่มข้อมูลเริ่มต้น
+      if (sheetName === 'Users') {
+        sheet.appendRow(['u1', 'admin', 'สช.อำเภอธารโต (ผู้ดูแล)', 'admin']);
+        sheet.appendRow(['u2', '101', 'โรงเรียนทดสอบ 1', 'user']);
+      } else if (sheetName === 'Categories') {
+        sheet.appendRow(['c1', 'งานบริหาร']);
+        sheet.appendRow(['c2', 'งานบุคลากร']);
+        sheet.appendRow(['c3', 'หนังสือเวียน']);
+      }
+    }
+  }
+  
+  // สร้างโฟลเดอร์สำหรับเก็บไฟล์ใน Google Drive
+  const folderName = "ระบบคลังเอกสาร_สช.อำเภอธารโต";
+  const folders = DriveApp.getFoldersByName(folderName);
+  if (!folders.hasNext()) {
+    DriveApp.createFolder(folderName);
+  }
+  
+  SpreadsheetApp.getUi().alert('✅ สร้างฐานข้อมูล (Sheets) และโฟลเดอร์ Google Drive เรียบร้อยแล้ว!');
+}
+
+// ==========================================
+// ฟังก์ชัน API ให้ Frontend เรียกใช้งานผ่าน google.script.run
+// ==========================================
+
+function login(schoolCode) {
+  const users = getSheetData('Users');
+  const user = users.find(u => u.schoolCode === schoolCode);
+  if (user) {
+    return { success: true, user: user };
+  }
+  return { success: false, message: 'รหัสสถานศึกษาไม่ถูกต้อง' };
+}
+
+function getInitialData() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  
+  // โหลดหมวดหมู่โดยใช้ Index ของคอลัมน์ (A=0, B=1) เพื่อป้องกันปัญหาชื่อหัวคอลัมน์ไม่ตรงกัน
+  const catSheet = ss.getSheetByName('Categories');
+  let categories = [];
+  if (catSheet) {
+    const catData = catSheet.getDataRange().getDisplayValues();
+    if (catData.length > 1) {
+      catData.shift(); // เอาหัวตารางออก
+      categories = catData.map(row => ({
+        id: row[0] || '',
+        name: row[1] || ''
+      })).filter(c => c.id !== ''); // กรองแถวว่างทิ้ง
+    }
+  }
+  
+  let docsRaw = getSheetData('Documents');
+  let docs = docsRaw.map(d => {
+    let p = d.publisher || d.Publisher || '';
+    let f = d.fileUrl || d.FileURL || '';
+    if (p.toString().startsWith('http') && !f.toString().startsWith('http')) {
+      let temp = f;
+      f = p;
+      p = temp;
+    }
+    return {
+      id: d.id || d.DocID || '',
+      docNumber: d.docNumber || d.DocNumber || '',
+      title: d.title || d.Title || '',
+      categoryId: d.categoryId || d.Category || '',
+      categoryName: d.categoryName || d.SubCategory || '',
+      description: d.description || d.Description || '',
+      year: d.year || d.Year || '',
+      publisher: p,
+      fileUrl: f,
+      dateAdded: d.dateAdded || d.FileID || '',
+      downloads: d.downloads || d.Keywords || 0,
+      isStarred: d.isStarred === 'TRUE' || d.isStarred === true || false,
+      visibleTo: d.visibleTo || d.VisibleTo || 'all'
+    };
+  });
+  
+  let annRaw = getSheetData('Announcements');
+  let announcements = annRaw.map(a => ({
+    id: String(a.id || a.AnnounceID || ''),
+    title: String(a.title || a.Title || ''),
+    date: String(a.date || a.Date || a.EventDate || ''),
+    isNew: a.isNew === 'TRUE' || a.isNew === true || a.IsNew === 'TRUE' || a.IsNew === true || false
+  })).filter(a => a.id && a.title);
+
+  let newsRaw = getSheetData('News');
+  let news = newsRaw.map(n => ({
+    id: String(n.id || n.NewsID || ''),
+    title: String(n.title || n.Title || ''),
+    date: String(n.date || n.Date || n.EventDate || ''),
+    summary: String(n.summary || n.Detail || '')
+  })).filter(n => n.id && n.title);
+
+  return {
+    categories: categories,
+    documents: docs.reverse(), // ให้ไฟล์ใหม่ขึ้นก่อน
+    announcements: announcements.reverse(),
+    news: news.reverse()
+  };
+}
+
+function uploadFileAndAddDocument(fileBase64, fileName, docData) {
+  try {
+    const FOLDER_ID = "1n6-1p_D_oc35utcE3fwhSNsr8m3TKCx9";
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    
+    let fileUrl = '#';
+    // 1. อัปโหลดไฟล์
+    if (fileBase64 && fileName) {
+      const contentType = fileBase64.split(';')[0].split(':')[1];
+      const base64Data = fileBase64.split(',')[1];
+      
+      const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), contentType, fileName);
+      const file = folder.createFile(blob);
+      // ตั้งค่าให้แชร์ลิงก์ได้ทุกคนที่มีลิงก์
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      fileUrl = "https://drive.google.com/uc?export=download&id=" + file.getId();
+    }
+    
+    // 2. บันทึกข้อมูลลงชีต
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Documents');
+    const headers = sheet.getDataRange().getValues()[0];
+    const newId = 'd' + new Date().getTime();
+    
+    const newDocObj = {
+      'id': newId, 'DocID': newId,
+      'docNumber': docData.docNumber, 'DocNumber': docData.docNumber,
+      'title': docData.title, 'Title': docData.title,
+      'categoryId': docData.categoryId, 'Category': docData.categoryId,
+      'categoryName': docData.categoryName, 'SubCategory': docData.categoryName,
+      'description': docData.description, 'Description': docData.description,
+      'year': new Date().getFullYear() + 543, 'Year': new Date().getFullYear() + 543,
+      'fileUrl': fileUrl, 'FileURL': fileUrl,
+      'publisher': docData.publisher, 'Publisher': docData.publisher,
+      'dateAdded': new Date().toISOString(), 'FileID': new Date().toISOString(),
+      'downloads': 0, 'Keywords': 0,
+      'isStarred': false, 'VisibleTo': docData.visibleTo || 'all',
+      'visibleTo': docData.visibleTo || 'all'
+    };
+
+    const newRow = headers.map(header => newDocObj[header] !== undefined ? newDocObj[header] : '');
+    sheet.appendRow(newRow);
+    
+    return { success: true };
+  } catch(e) {
+    return { success: false, message: e.toString() };
+  }
+}
+function addCategory(name) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Categories');
+  const newId = 'c' + new Date().getTime();
+  sheet.appendRow([newId, name]);
+  return { success: true, id: newId };
+}
+
+function updateCategory(id, name) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Categories');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] == id) {
+      sheet.getRange(i + 1, 2).setValue(name);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบหมวดหมู่นี้' };
+}
+
+function deleteCategory(id) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Categories');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] == id) {
+      sheet.deleteRow(i + 1);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบหมวดหมู่นี้' };
+}
+
+function getUsers() {
+  return getSheetData('Users');
+}
+
+function addUser(schoolCode, schoolName, role) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Users');
+  
+  // เช็คว่ารหัสซ้ำหรือไม่
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][1] == schoolCode) {
+      return { success: false, message: 'รหัสสถานศึกษานี้มีอยู่ในระบบแล้ว' };
+    }
+  }
+  
+  const newId = 'u' + new Date().getTime();
+  sheet.appendRow([newId, schoolCode, schoolName, role]);
+  return { success: true, id: newId };
+}
+
+function updateUser(id, schoolCode, schoolName, role) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Users');
+  const data = sheet.getDataRange().getValues();
+  
+  // เช็คว่ารหัสซ้ำกับคนอื่นหรือไม่
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] != id && data[i][1] == schoolCode) {
+      return { success: false, message: 'รหัสสถานศึกษานี้ถูกใช้งานแล้ว' };
+    }
+  }
+  
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] == id) {
+      sheet.getRange(i + 1, 2, 1, 3).setValues([[schoolCode, schoolName, role]]);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบผู้ใช้งานนี้' };
+}
+
+function deleteUser(id) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Users');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] == id) {
+      sheet.deleteRow(i + 1);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบผู้ใช้งานนี้' };
+}
+
+function updateDocumentStar(id, isStarred) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Documents');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] == id) {
+      // The 'isStarred' column is the 12th column (index 11)
+      sheet.getRange(i + 1, 12).setValue(isStarred);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบเอกสารนี้' };
+}
+
+function deleteDocument(id) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Documents');
+  const data = sheet.getDataRange().getValues();
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][0] == id) {
+      sheet.deleteRow(i + 1);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบเอกสารนี้' };
+}
+
+function addAnnouncement(title, date, isNew) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Announcements');
+  const headers = sheet.getDataRange().getValues()[0] || [];
+  const newId = 'a' + new Date().getTime();
+  
+  if (headers.length > 0) {
+    const annObj = {
+      'AnnounceID': newId, 'id': newId,
+      'Title': title, 'title': title,
+      'Date': date, 'date': date, 'EventDate': date,
+      'IsNew': isNew, 'isNew': isNew
+    };
+    const newRow = headers.map(h => annObj[h] !== undefined ? annObj[h] : '');
+    sheet.appendRow(newRow);
+  } else {
+    sheet.appendRow([newId, title, date, isNew]);
+  }
+  return { success: true, id: newId };
+}
+
+function updateAnnouncement(id, title, date, isNew) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Announcements');
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0] || [];
+  
+  const idCol = headers.indexOf('AnnounceID') !== -1 ? headers.indexOf('AnnounceID') : (headers.indexOf('id') !== -1 ? headers.indexOf('id') : 0);
+  const titleCol = headers.indexOf('Title') !== -1 ? headers.indexOf('Title') : (headers.indexOf('title') !== -1 ? headers.indexOf('title') : 1);
+  const dateCol = headers.indexOf('Date') !== -1 ? headers.indexOf('Date') : (headers.indexOf('EventDate') !== -1 ? headers.indexOf('EventDate') : (headers.indexOf('date') !== -1 ? headers.indexOf('date') : 2));
+  const isNewCol = headers.indexOf('IsNew') !== -1 ? headers.indexOf('IsNew') : (headers.indexOf('isNew') !== -1 ? headers.indexOf('isNew') : 3);
+  
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][idCol] == id) {
+      if(titleCol >= 0) sheet.getRange(i + 1, titleCol + 1).setValue(title);
+      if(dateCol >= 0) sheet.getRange(i + 1, dateCol + 1).setValue(date);
+      if(isNewCol >= 0) sheet.getRange(i + 1, isNewCol + 1).setValue(isNew);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบประกาศนี้' };
+}
+
+function deleteAnnouncement(id) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Announcements');
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0] || [];
+  const idCol = headers.indexOf('AnnounceID') !== -1 ? headers.indexOf('AnnounceID') : (headers.indexOf('id') !== -1 ? headers.indexOf('id') : 0);
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][idCol] == id) {
+      sheet.deleteRow(i + 1);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบประกาศนี้' };
+}
+
+function addNews(title, date, summary) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('News');
+  const headers = sheet.getDataRange().getValues()[0] || [];
+  const newId = 'n' + new Date().getTime();
+  
+  if (headers.length > 0) {
+    const newsObj = {
+      'NewsID': newId, 'id': newId,
+      'Type': 'ทั่วไป',
+      'Title': title, 'title': title,
+      'Detail': summary, 'summary': summary,
+      'EventDate': date, 'date': date,
+      'PostedBy': 'admin',
+      'PostedDate': new Date().toISOString(),
+      'Active': true
+    };
+    const newRow = headers.map(h => newsObj[h] !== undefined ? newsObj[h] : '');
+    sheet.appendRow(newRow);
+  } else {
+    sheet.appendRow([newId, title, date, summary]);
+  }
+  return { success: true, id: newId };
+}
+
+function updateNews(id, title, date, summary) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('News');
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0] || [];
+  
+  const idCol = headers.indexOf('NewsID') !== -1 ? headers.indexOf('NewsID') : (headers.indexOf('id') !== -1 ? headers.indexOf('id') : 0);
+  const titleCol = headers.indexOf('Title') !== -1 ? headers.indexOf('Title') : (headers.indexOf('title') !== -1 ? headers.indexOf('title') : 1);
+  const dateCol = headers.indexOf('EventDate') !== -1 ? headers.indexOf('EventDate') : (headers.indexOf('date') !== -1 ? headers.indexOf('date') : 2);
+  const summaryCol = headers.indexOf('Detail') !== -1 ? headers.indexOf('Detail') : (headers.indexOf('summary') !== -1 ? headers.indexOf('summary') : 3);
+  
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][idCol] == id) {
+      if(titleCol >= 0) sheet.getRange(i + 1, titleCol + 1).setValue(title);
+      if(dateCol >= 0) sheet.getRange(i + 1, dateCol + 1).setValue(date);
+      if(summaryCol >= 0) sheet.getRange(i + 1, summaryCol + 1).setValue(summary);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบข่าวประชาสัมพันธ์นี้' };
+}
+
+function deleteNews(id) {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('News');
+  const data = sheet.getDataRange().getValues();
+  const headers = data[0] || [];
+  const idCol = headers.indexOf('NewsID') !== -1 ? headers.indexOf('NewsID') : (headers.indexOf('id') !== -1 ? headers.indexOf('id') : 0);
+  for (let i = 1; i < data.length; i++) {
+    if (data[i][idCol] == id) {
+      sheet.deleteRow(i + 1);
+      return { success: true };
+    }
+  }
+  return { success: false, message: 'ไม่พบข่าวประชาสัมพันธ์นี้' };
+}
+
+// ----------------------------------------------------
+// ฟังก์ชันตัวช่วยดึงข้อมูลชีตแปลงเป็น Object Array
+// ----------------------------------------------------
+function getSheetData(sheetName, defaultHeaders = []) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName(sheetName);
+  
+  if (!sheet) {
+    if (defaultHeaders.length > 0) {
+      sheet = ss.insertSheet(sheetName);
+      sheet.appendRow(defaultHeaders);
+    }
+    return [];
+  }
+  
+  const data = sheet.getDataRange().getDisplayValues();
+  if (data.length <= 1) return []; // ไม่มีข้อมูล
+  
+  const headers = data.shift();
+  return data.map(row => {
+    const obj = {};
+    headers.forEach((h, i) => obj[h] = row[i]);
+    return obj;
+  });
+}
+
+function getChatMessages(schoolCode) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sheet = ss.getSheetByName('ChatMessages');
+  if (!sheet) {
+    sheet = ss.insertSheet('ChatMessages');
+    sheet.appendRow(['id', 'schoolCode', 'text', 'sender', 'timestamp']);
+    return [];
+  }
+  
+  const data = sheet.getDataRange().getDisplayValues();
+  if (data.length <= 1) return [];
+  
+  const headers = data.shift();
+  const allMessages = data.map(row => {
+    const obj = {};
+    headers.forEach((h, i) => obj[h] = row[i]);
+    return {
+      id: obj.id || obj.ChatID || '',
+      schoolCode: String(obj.schoolCode || obj.SchoolCode || ''),
+      text: obj.text || obj.Message || '',
+      sender: obj.sender || obj.SenderRole || (obj.Sender === 'ผู้ดูแลระบบ' ? 'admin' : 'user') || '',
+      timestamp: obj.timestamp || obj.Timestamp || ''
+    };
+  });
+  
+  if (!schoolCode) return allMessages;
+  return allMessages.filter(m => m.schoolCode === String(schoolCode));
+}
+
+function sendMessage(schoolCode, text, sender) {
+  try {
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    let sheet = ss.getSheetByName('ChatMessages');
+    const headers = sheet ? (sheet.getDataRange().getValues()[0] || []) : [];
+    if (!sheet) {
+      sheet = ss.insertSheet('ChatMessages');
+      sheet.appendRow(['id', 'schoolCode', 'text', 'sender', 'timestamp']);
+    }
+    
+    const newId = 'm' + new Date().getTime();
+    
+    if (headers && headers.length > 0 && headers.indexOf('ChatID') !== -1) {
+      const newObj = {
+        'ChatID': newId,
+        'SchoolCode': String(schoolCode),
+        'Sender': sender === 'admin' ? 'admin' : 'user',
+        'SenderRole': sender,
+        'Message': text,
+        'Timestamp': new Date().toISOString(),
+        'ReadByAdmin': sender === 'admin' ? 'TRUE' : 'FALSE',
+        'ReadBySchool': sender === 'user' ? 'TRUE' : 'FALSE'
+      };
+      const newRow = headers.map(h => newObj[h] !== undefined ? newObj[h] : '');
+      sheet.appendRow(newRow);
+    } else {
+      sheet.appendRow([
+        newId,
+        String(schoolCode),
+        text,
+        sender,
+        new Date().toISOString()
+      ]);
+    }
+    return { success: true };
+  } catch(e) {
+    return { success: false, message: e.toString() };
+  }
+}
+function updateDocument(id, fileBase64, fileName, docData) {
+  try {
+    const FOLDER_ID = "19MEIvY5VZTQBbC3QMzLQdg8jV07niK7p";
+    const folder = DriveApp.getFolderById(FOLDER_ID);
+    
+    let newFileUrl = null;
+    
+    // 1. อัปโหลดไฟล์ใหม่ถ้ามีการเลือกไฟล์
+    if (fileBase64 && fileName) {
+      const contentType = fileBase64.split(';')[0].split(':')[1];
+      const base64Data = fileBase64.split(',')[1];
+      
+      const blob = Utilities.newBlob(Utilities.base64Decode(base64Data), contentType, fileName);
+      const file = folder.createFile(blob);
+      file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+      newFileUrl = "https://drive.google.com/uc?export=download&id=" + file.getId();
+    }
+    
+    const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Documents');
+    const data = sheet.getDataRange().getValues();
+    const headers = data[0] || [];
+    
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] == id) {
+        const docNumCol = headers.findIndex(h => h === 'DocNumber' || h === 'docNumber');
+        const titleCol = headers.findIndex(h => h === 'Title' || h === 'title');
+        const catCol = headers.findIndex(h => h === 'Category' || h === 'categoryId');
+        const subCatCol = headers.findIndex(h => h === 'SubCategory' || h === 'categoryName');
+        const descCol = headers.findIndex(h => h === 'Description' || h === 'description');
+        const visCol = headers.findIndex(h => h === 'VisibleTo' || h === 'visibleTo');
+        const fileUrlCol = headers.findIndex(h => h === 'FileURL' || h === 'fileUrl');
+
+        if(docData.docNumber !== undefined) sheet.getRange(i + 1, docNumCol !== -1 ? docNumCol + 1 : 2).setValue(docData.docNumber);
+        if(docData.title !== undefined) sheet.getRange(i + 1, titleCol !== -1 ? titleCol + 1 : 3).setValue(docData.title);
+        if(docData.categoryId !== undefined) sheet.getRange(i + 1, catCol !== -1 ? catCol + 1 : 4).setValue(docData.categoryId);
+        if(docData.categoryName !== undefined) sheet.getRange(i + 1, subCatCol !== -1 ? subCatCol + 1 : 5).setValue(docData.categoryName);
+        if(docData.description !== undefined) sheet.getRange(i + 1, descCol !== -1 ? descCol + 1 : 6).setValue(docData.description);
+        if(docData.visibleTo !== undefined) sheet.getRange(i + 1, visCol !== -1 ? visCol + 1 : 13).setValue(docData.visibleTo);
+        
+        if (newFileUrl) {
+           sheet.getRange(i + 1, fileUrlCol !== -1 ? fileUrlCol + 1 : 9).setValue(newFileUrl);
+        }
+        
+        return { success: true };
+      }
+    }
+    return { success: false, message: 'ไม่พบเอกสารนี้' };
+  } catch(e) {
+    return { success: false, message: e.toString() };
+  }
+}

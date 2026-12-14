@@ -1,0 +1,727 @@
+<script>
+  const { createApp, ref, computed } = Vue;
+
+  createApp({
+    setup() {
+      // State ระบบ
+      const user = ref(null);
+      const isMobileMenuOpen = ref(false);
+      const loginCode = ref('');
+      const loginError = ref('');
+      const isLoading = ref(false);
+      const isLoadingData = ref(false);
+      const currentView = ref('dashboard');
+      const searchQuery = ref('');
+      const selectedCategory = ref('all');
+      
+      // ข้อมูล
+      const documents = ref([]);
+      const categories = ref([]);
+      const usersList = ref([]); // สำหรับแอดมิน
+
+      // State จัดการ Admin
+      const isSavingAdmin = ref(false);
+      const adminModal = ref(null); // 'addCategory', 'addUser'
+      const editCategoryForm = ref({ id: null, name: '' });
+      const editUserForm = ref({ id: null, schoolCode: '', schoolName: '', role: 'user' });
+      const editAnnouncementForm = ref({ id: null, title: '', date: '', isNew: false });
+      const editNewsForm = ref({ id: null, title: '', date: '', summary: '' });
+
+      const openAddCategory = () => {
+        editCategoryForm.value = { id: null, name: '' };
+        adminModal.value = 'addCategory';
+      };
+
+      const openAddUser = () => {
+        editUserForm.value = { id: null, schoolCode: '', schoolName: '', role: 'user' };
+        adminModal.value = 'addUser';
+      };
+
+      const openAddAnnouncement = () => {
+        editAnnouncementForm.value = { id: null, title: '', date: '', isNew: false };
+        adminModal.value = 'addAnnouncement';
+      };
+
+      const openEditAnnouncement = (ann) => {
+        editAnnouncementForm.value = { 
+          id: ann.id, 
+          title: ann.title, 
+          date: ann.date, 
+          isNew: String(ann.isNew).toLowerCase() === 'true' || ann.isNew === true 
+        };
+        adminModal.value = 'addAnnouncement';
+      };
+
+      const openAddNews = () => {
+        editNewsForm.value = { id: null, title: '', date: '', summary: '' };
+        adminModal.value = 'addNews';
+      };
+
+      const openEditNews = (n) => {
+        editNewsForm.value = { ...n };
+        adminModal.value = 'addNews';
+      };
+
+      // Chat Data
+      const chatMessages = ref([]);
+      const newChatMessage = ref('');
+      const isSendingMessage = ref(false);
+
+      const formatMessageTime = (isoString) => {
+        if (!isoString) return '';
+        const date = new Date(isoString);
+        return date.toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
+      };
+
+      const formatDate = (dateStr) => {
+        if (!dateStr) return '-';
+        const date = new Date(dateStr);
+        if (isNaN(date.getTime())) return dateStr;
+        return date.toLocaleDateString('th-TH', {year:'numeric', month:'short', day:'numeric'});
+      };
+
+      const loadChatMessages = () => {
+        if (!user.value) return;
+        google.script.run
+          .withSuccessHandler((messages) => {
+            chatMessages.value = messages || [];
+            // Scroll to bottom
+            setTimeout(() => {
+              const container = document.getElementById('chat-messages-container');
+              if (container) container.scrollTop = container.scrollHeight;
+            }, 100);
+          })
+          .getChatMessages(user.value.schoolCode);
+      };
+
+      const sendMessage = () => {
+        const text = newChatMessage.value.trim();
+        if (!text || !user.value) return;
+        
+        isSendingMessage.value = true;
+        
+        google.script.run
+          .withSuccessHandler((res) => {
+            isSendingMessage.value = false;
+            if (res.success) {
+              newChatMessage.value = '';
+              loadChatMessages();
+            } else {
+              Swal.fire({ icon: 'error', title: 'ส่งข้อความล้มเหลว', text: res.message });
+            }
+          })
+          .sendMessage(user.value.schoolCode, text, 'user');
+      };
+
+      // Admin Chat
+      const selectedChatUser = ref(null);
+      const adminChatMessages = ref([]);
+      const newAdminChatMessage = ref('');
+      const isSendingAdminMessage = ref(false);
+
+      const selectUserToChat = (userObj) => {
+        selectedChatUser.value = userObj;
+        loadAdminChatMessages();
+      };
+
+      const loadAdminChatMessages = () => {
+        if (!selectedChatUser.value) return;
+        google.script.run
+          .withSuccessHandler((messages) => {
+            adminChatMessages.value = messages || [];
+            // Scroll to bottom
+            setTimeout(() => {
+              const container = document.getElementById('admin-chat-messages-container');
+              if (container) container.scrollTop = container.scrollHeight;
+            }, 100);
+          })
+          .getChatMessages(selectedChatUser.value.schoolCode);
+      };
+
+      const sendAdminMessage = () => {
+        const text = newAdminChatMessage.value.trim();
+        if (!text || !selectedChatUser.value) return;
+        
+        isSendingAdminMessage.value = true;
+        
+        google.script.run
+          .withSuccessHandler((res) => {
+            isSendingAdminMessage.value = false;
+            if (res.success) {
+              newAdminChatMessage.value = '';
+              loadAdminChatMessages();
+            } else {
+              Swal.fire({ icon: 'error', title: 'ส่งข้อความล้มเหลว', text: res.message });
+            }
+          })
+          .sendMessage(selectedChatUser.value.schoolCode, text, 'admin');
+      };
+
+      const loadAdminData = () => {
+        if (user.value && user.value.role === 'admin') {
+          google.script.run
+            .withSuccessHandler((data) => { usersList.value = data; })
+            .getUsers();
+        }
+      };
+
+      // ข่าวประชาสัมพันธ์ (Real data)
+      const announcements = ref([]);
+      const news = ref([]);
+
+      const latestAnnouncement = computed(() => {
+        if (announcements.value && announcements.value.length > 0) {
+          return announcements.value[0];
+        }
+        return null;
+      });
+
+      // สถิติ Dashboard
+      const dashboardStats = computed(() => {
+        const totalDocs = documents.value.length;
+        
+        // คำนวณเอกสารใหม่ในรอบ 30 วัน
+        const thirtyDaysAgo = new Date();
+        thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+        const newDocs = documents.value.filter(d => new Date(d.dateAdded) >= thirtyDaysAgo).length;
+        
+        return {
+          totalDocs: totalDocs,
+          newDocs: newDocs,
+          totalCategories: categories.value.length,
+          topDownloads: Math.min(totalDocs, 3) // Mock ยอดดาวน์โหลดสูงสุด
+        };
+      });
+
+      // เอกสารล่าสุด 5 รายการ
+      const recentDocs = computed(() => {
+        return [...documents.value]
+          .sort((a, b) => new Date(b.dateAdded) - new Date(a.dateAdded))
+          .slice(0, 5);
+      });
+
+      // State หน้าฟอร์มอัปโหลด
+      const isUploading = ref(false);
+      const uploadSuccess = ref(false);
+      const newDoc = ref({ title: '', docNumber: '', categoryId: '', description: '', visibleTo: 'all' });
+      const selectedFile = ref(null);
+      const fileBase64 = ref('');
+      const adminTab = ref('docs');
+
+      // ===================================
+      // 1. ฟังก์ชันเข้าสู่ระบบ
+      // ===================================
+      const handleLogin = () => {
+        isLoading.value = true;
+        loginError.value = '';
+        
+        // เรียกใช้งานฟังก์ชัน login() ในฝั่ง Code.gs
+        google.script.run
+          .withSuccessHandler((res) => {
+            isLoading.value = false;
+            if (res.success) {
+              user.value = res.user;
+              Swal.fire({
+                title: 'เข้าสู่ระบบสำเร็จ!',
+                text: `ยินดีต้อนรับ ${res.user.schoolName}`,
+                icon: 'success',
+                timer: 1500,
+                showConfirmButton: false
+              });
+              loadData(); // โหลดข้อมูลเมื่อล็อกอินผ่าน
+              loadAdminData(); // โหลดข้อมูลแอดมินถ้าเป็นแอดมิน
+            } else {
+              loginError.value = res.message;
+              Swal.fire({
+                title: 'เข้าสู่ระบบไม่สำเร็จ',
+                text: res.message,
+                icon: 'error',
+                confirmButtonColor: '#3b82f6'
+              });
+            }
+          })
+          .withFailureHandler((err) => {
+            isLoading.value = false;
+            loginError.value = 'เกิดข้อผิดพลาดในการเชื่อมต่อกับเซิร์ฟเวอร์';
+            Swal.fire({
+              title: 'ข้อผิดพลาด',
+              text: 'ไม่สามารถเชื่อมต่อกับเซิร์ฟเวอร์ได้',
+              icon: 'error',
+              confirmButtonColor: '#3b82f6'
+            });
+          })
+          .login(loginCode.value);
+      };
+
+      const logout = () => {
+        Swal.fire({
+          title: 'ออกจากระบบ',
+          text: 'คุณต้องการออกจากระบบหรือไม่?',
+          icon: 'question',
+          showCancelButton: true,
+          confirmButtonColor: '#3085d6',
+          cancelButtonColor: '#64748b',
+          confirmButtonText: 'ออกจากระบบ',
+          cancelButtonText: 'ยกเลิก'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            user.value = null;
+            loginCode.value = '';
+            currentView.value = 'dashboard';
+            isMobileMenuOpen.value = false;
+          }
+        });
+      };
+
+      // ===================================
+      // 2. ฟังก์ชันโหลดข้อมูลเอกสาร
+      // ===================================
+      const loadData = () => {
+        isLoadingData.value = true;
+        // เรียกใช้งานฟังก์ชัน getInitialData() ในฝั่ง Code.gs
+        google.script.run
+          .withSuccessHandler((data) => {
+            documents.value = data.documents.filter(d => {
+              if (user.value && user.value.role === 'admin') return true;
+              return !d.visibleTo || d.visibleTo === 'all' || d.visibleTo === user.value?.schoolCode;
+            }).map(d => ({
+              ...d,
+              isStarred: String(d.isStarred).toLowerCase() === 'true' || d.isStarred === true
+            }));
+            categories.value = data.categories;
+            announcements.value = data.announcements || [];
+            news.value = data.news || [];
+            isLoadingData.value = false;
+          })
+          .getInitialData();
+      };
+
+      // ค้นหาเอกสารแบบ Real-time (ใช้ในหน้าคลังเอกสาร)
+      const filteredDocs = computed(() => {
+        let filtered = documents.value;
+        
+        if (selectedCategory.value !== 'all') {
+          filtered = filtered.filter(d => d.categoryId === selectedCategory.value);
+        }
+
+        if (searchQuery.value) {
+          const q = searchQuery.value.toLowerCase();
+          filtered = filtered.filter(d => 
+            d.title.toLowerCase().includes(q) || 
+            (d.docNumber && d.docNumber.toLowerCase().includes(q)) ||
+            (d.publisher && d.publisher.toLowerCase().includes(q))
+          );
+        }
+        return filtered;
+      });
+
+      // เอกสารโปรด (รายการโปรด)
+      const favoriteDocs = computed(() => {
+        let filtered = documents.value.filter(d => String(d.isStarred).toLowerCase() === 'true' || d.isStarred === true);
+        if (searchQuery.value) {
+          const q = searchQuery.value.toLowerCase();
+          filtered = filtered.filter(d => 
+            d.title.toLowerCase().includes(q) || 
+            (d.docNumber && d.docNumber.toLowerCase().includes(q))
+          );
+        }
+        return filtered;
+      });
+
+      // ดาวน์โหลดล่าสุด (จำลองยอดดาวน์โหลดสูง)
+      const topDownloadDocs = computed(() => {
+        let filtered = [...documents.value].sort((a,b) => b.downloads - a.downloads);
+        if (searchQuery.value) {
+          const q = searchQuery.value.toLowerCase();
+          filtered = filtered.filter(d => 
+            d.title.toLowerCase().includes(q) || 
+            (d.docNumber && d.docNumber.toLowerCase().includes(q))
+          );
+        }
+        return filtered;
+      });
+
+      const toggleStar = (doc) => {
+        const isCurrentlyStarred = String(doc.isStarred).toLowerCase() === 'true' || doc.isStarred === true;
+        doc.isStarred = !isCurrentlyStarred;
+        
+        // บันทึกกลับไปยัง Google Sheets
+        google.script.run
+          .withSuccessHandler((res) => {
+            if (res.success) {
+              Swal.fire({
+                toast: true,
+                position: 'top-end',
+                icon: 'success',
+                title: doc.isStarred ? 'เพิ่มลงรายการโปรดแล้ว' : 'นำออกจากรายการโปรดแล้ว',
+                showConfirmButton: false,
+                timer: 1500
+              });
+            }
+          })
+          .updateDocumentStar(doc.id, doc.isStarred);
+      };
+
+      // ===================================
+      // 3. ฟังก์ชันอัปโหลดเอกสาร
+      // ===================================
+      
+      // แปลงไฟล์เป็น Base64
+      const handleFileChange = (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          selectedFile.value = file;
+          const reader = new FileReader();
+          reader.onload = (ev) => { 
+            fileBase64.value = ev.target.result; 
+          };
+          reader.readAsDataURL(file);
+        }
+      };
+
+      const openAddDocument = () => {
+        newDoc.value = { title: '', docNumber: '', categoryId: '', description: '', visibleTo: 'all' };
+        selectedFile.value = null;
+        fileBase64.value = '';
+        adminModal.value = 'addDoc';
+      };
+
+      const openEditDocument = (doc) => {
+        newDoc.value = { 
+          id: doc.id,
+          title: doc.title, 
+          docNumber: doc.docNumber, 
+          categoryId: doc.categoryId, 
+          description: doc.description, 
+          visibleTo: doc.visibleTo || 'all' 
+        };
+        selectedFile.value = null;
+        fileBase64.value = '';
+        adminModal.value = 'addDoc';
+      };
+
+      // กดปุ่มบันทึกและส่งข้อมูลไป Code.gs
+      const handleAddDocument = () => {
+        if (!newDoc.value.id && !selectedFile.value) {
+          Swal.fire({ icon: 'warning', title: 'แจ้งเตือน', text: 'กรุณาเลือกไฟล์แนบ' });
+          return;
+        }
+        
+        isUploading.value = true;
+        uploadSuccess.value = false;
+
+        // หาชื่อหมวดหมู่จาก id
+        const catName = categories.value.find(c => c.id === newDoc.value.categoryId)?.name || '';
+        
+        const docData = {
+          title: newDoc.value.title,
+          docNumber: newDoc.value.docNumber || '-',
+          categoryId: newDoc.value.categoryId,
+          categoryName: catName,
+          description: newDoc.value.description || '',
+          visibleTo: newDoc.value.visibleTo || 'all',
+          publisher: user.value.schoolName
+        };
+
+        const action = newDoc.value.id ?
+          google.script.run.withSuccessHandler(onSuccess).withFailureHandler(onFailure).updateDocument(newDoc.value.id, fileBase64.value, selectedFile.value?.name, docData) :
+          google.script.run.withSuccessHandler(onSuccess).withFailureHandler(onFailure).uploadFileAndAddDocument(fileBase64.value, selectedFile.value?.name, docData);
+
+        function onSuccess(res) {
+          isUploading.value = false;
+          if (res.success) {
+            uploadSuccess.value = true;
+            
+            Swal.fire({
+              title: 'สำเร็จ!',
+              text: newDoc.value.id ? 'แก้ไขเอกสารเรียบร้อยแล้ว' : 'อัปโหลดเอกสารเรียบร้อยแล้ว',
+              icon: 'success',
+              timer: 1500,
+              showConfirmButton: false
+            });
+            // ล้างค่าฟอร์ม
+            newDoc.value = { title: '', docNumber: '', categoryId: '', description: '', visibleTo: 'all' };
+            selectedFile.value = null;
+            fileBase64.value = '';
+            
+            // สั่งโหลดข้อมูลตารางใหม่
+            loadData();
+            
+            // ปิดข้อความสำเร็จหลังจาก 2 วินาที และปิด modal (ถ้าเปิดอยู่)
+            setTimeout(() => {
+              uploadSuccess.value = false;
+              if(adminModal.value === 'addDoc') adminModal.value = null;
+            }, 1500);
+          } else {
+            Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: res.message });
+          }
+        }
+        
+        function onFailure(err) {
+          isUploading.value = false;
+          Swal.fire({ icon: 'error', title: 'การเชื่อมต่อล้มเหลว', text: 'เกิดข้อผิดพลาดในการเชื่อมต่อกับเซิร์ฟเวอร์' });
+        }
+      };
+
+      // ===================================
+      // 4. ฟังก์ชันจัดการ Admin
+      // ===================================
+      const openEditCategory = (cat) => {
+        editCategoryForm.value = { id: cat.id, name: cat.name };
+        adminModal.value = 'addCategory';
+      };
+
+      const saveCategory = () => {
+        if(!editCategoryForm.value.name.trim()) return;
+        isSavingAdmin.value = true;
+        
+        const action = editCategoryForm.value.id ? 
+          google.script.run.withSuccessHandler(onSuccess).updateCategory(editCategoryForm.value.id, editCategoryForm.value.name) :
+          google.script.run.withSuccessHandler(onSuccess).addCategory(editCategoryForm.value.name);
+          
+        function onSuccess(res) {
+          isSavingAdmin.value = false;
+          if (res.success) {
+            Swal.fire({
+              title: 'สำเร็จ!',
+              text: 'บันทึกหมวดหมู่เรียบร้อยแล้ว',
+              icon: 'success',
+              timer: 1500,
+              showConfirmButton: false
+            });
+            adminModal.value = null;
+            editCategoryForm.value = { id: null, name: '' };
+            loadData();
+          } else {
+            Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: res.message });
+          }
+        }
+      };
+
+      const handleDeleteCategory = (id) => {
+        Swal.fire({
+          title: 'ยืนยันการลบ?',
+          text: "คุณต้องการลบหมวดหมู่นี้ใช่หรือไม่",
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonColor: '#ef4444',
+          cancelButtonColor: '#64748b',
+          confirmButtonText: 'ลบเลย',
+          cancelButtonText: 'ยกเลิก'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            google.script.run
+              .withSuccessHandler((res) => {
+                if(res.success) {
+                  Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                  loadData();
+                } else Swal.fire({ icon: 'error', title: 'ลบล้มเหลว', text: res.message });
+              })
+              .deleteCategory(id);
+          }
+        });
+      };
+
+      const openEditUser = (u) => {
+        editUserForm.value = { id: u.id, schoolCode: u.schoolCode, schoolName: u.schoolName, role: u.role };
+        adminModal.value = 'addUser';
+      };
+
+      const saveUser = () => {
+        const { id, schoolCode, schoolName, role } = editUserForm.value;
+        if(!schoolCode.trim() || !schoolName.trim()) return;
+        isSavingAdmin.value = true;
+        
+        const action = id ? 
+          google.script.run.withSuccessHandler(onSuccess).updateUser(id, schoolCode, schoolName, role) :
+          google.script.run.withSuccessHandler(onSuccess).addUser(schoolCode, schoolName, role);
+
+        function onSuccess(res) {
+          isSavingAdmin.value = false;
+          if (res.success) {
+            Swal.fire({
+              title: 'สำเร็จ!',
+              text: 'บันทึกข้อมูลผู้ใช้งานเรียบร้อยแล้ว',
+              icon: 'success',
+              timer: 1500,
+              showConfirmButton: false
+            });
+            adminModal.value = null;
+            editUserForm.value = { id: null, schoolCode: '', schoolName: '', role: 'user' };
+            loadAdminData();
+          } else {
+            Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: res.message });
+          }
+        }
+      };
+
+      const handleDeleteUser = (id) => {
+        Swal.fire({
+          title: 'ยืนยันการลบ?',
+          text: "คุณต้องการลบผู้ใช้งานนี้ใช่หรือไม่",
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonColor: '#ef4444',
+          cancelButtonColor: '#64748b',
+          confirmButtonText: 'ลบเลย',
+          cancelButtonText: 'ยกเลิก'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            google.script.run
+              .withSuccessHandler((res) => {
+                if(res.success) {
+                  Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                  loadAdminData();
+                } else Swal.fire({ icon: 'error', title: 'ลบล้มเหลว', text: res.message });
+              })
+              .deleteUser(id);
+          }
+        });
+      };
+
+      const handleDeleteDocument = (id) => {
+        Swal.fire({
+          title: 'ยืนยันการลบ?',
+          text: "คุณต้องการลบเอกสารนี้ใช่หรือไม่",
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonColor: '#ef4444',
+          cancelButtonColor: '#64748b',
+          confirmButtonText: 'ลบเลย',
+          cancelButtonText: 'ยกเลิก'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            google.script.run
+              .withSuccessHandler((res) => {
+                if(res.success) {
+                  Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                  loadData();
+                } else Swal.fire({ icon: 'error', title: 'ลบล้มเหลว', text: res.message });
+              })
+              .deleteDocument(id);
+          }
+        });
+      };
+
+      const saveAnnouncement = () => {
+        const { id, title, date, isNew } = editAnnouncementForm.value;
+        if (!title.trim() || !date.trim()) return;
+        isSavingAdmin.value = true;
+        
+        const action = id ? 
+          google.script.run.withSuccessHandler(onSuccess).updateAnnouncement(id, title, date, isNew) :
+          google.script.run.withSuccessHandler(onSuccess).addAnnouncement(title, date, isNew);
+
+        function onSuccess(res) {
+          isSavingAdmin.value = false;
+          if (res.success) {
+            Swal.fire({
+              title: 'สำเร็จ!',
+              text: 'บันทึกข้อมูลประกาศเรียบร้อยแล้ว',
+              icon: 'success',
+              timer: 1500,
+              showConfirmButton: false
+            });
+            adminModal.value = null;
+            loadData();
+          } else {
+            Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: res.message });
+          }
+        }
+      };
+
+      const handleDeleteAnnouncement = (id) => {
+        Swal.fire({
+          title: 'ยืนยันการลบ?',
+          text: "คุณต้องการลบประกาศนี้ใช่หรือไม่",
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonColor: '#ef4444',
+          cancelButtonColor: '#64748b',
+          confirmButtonText: 'ลบเลย',
+          cancelButtonText: 'ยกเลิก'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            google.script.run
+              .withSuccessHandler((res) => {
+                if(res.success) {
+                  Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                  loadData();
+                } else Swal.fire({ icon: 'error', title: 'ลบล้มเหลว', text: res.message });
+              })
+              .deleteAnnouncement(id);
+          }
+        });
+      };
+
+      const saveNews = () => {
+        const { id, title, date, summary } = editNewsForm.value;
+        if (!title.trim() || !date.trim() || !summary.trim()) return;
+        isSavingAdmin.value = true;
+        
+        const action = id ? 
+          google.script.run.withSuccessHandler(onSuccess).updateNews(id, title, date, summary) :
+          google.script.run.withSuccessHandler(onSuccess).addNews(title, date, summary);
+
+        function onSuccess(res) {
+          isSavingAdmin.value = false;
+          if (res.success) {
+            Swal.fire({
+              title: 'สำเร็จ!',
+              text: 'บันทึกข้อมูลข่าวประชาสัมพันธ์เรียบร้อยแล้ว',
+              icon: 'success',
+              timer: 1500,
+              showConfirmButton: false
+            });
+            adminModal.value = null;
+            loadData();
+          } else {
+            Swal.fire({ icon: 'error', title: 'เกิดข้อผิดพลาด', text: res.message });
+          }
+        }
+      };
+
+      const handleDeleteNews = (id) => {
+        Swal.fire({
+          title: 'ยืนยันการลบ?',
+          text: "คุณต้องการลบข่าวประชาสัมพันธ์นี้ใช่หรือไม่",
+          icon: 'warning',
+          showCancelButton: true,
+          confirmButtonColor: '#ef4444',
+          cancelButtonColor: '#64748b',
+          confirmButtonText: 'ลบเลย',
+          cancelButtonText: 'ยกเลิก'
+        }).then((result) => {
+          if (result.isConfirmed) {
+            google.script.run
+              .withSuccessHandler((res) => {
+                if(res.success) {
+                  Swal.fire({ icon: 'success', title: 'ลบสำเร็จ', showConfirmButton: false, timer: 1500 });
+                  loadData();
+                } else Swal.fire({ icon: 'error', title: 'ลบล้มเหลว', text: res.message });
+              })
+              .deleteNews(id);
+          }
+        });
+      };
+
+      Vue.watch(currentView, (newVal) => {
+        if (newVal === 'chat') {
+          loadChatMessages();
+        }
+      });
+
+      return {
+        user, isMobileMenuOpen, loginCode, loginError, isLoading, handleLogin, logout,
+        currentView, documents, categories, usersList, isLoadingData, searchQuery, filteredDocs, selectedCategory,
+        newDoc, isUploading, uploadSuccess, handleFileChange, handleAddDocument, selectedFile, fileBase64, openEditDocument, openAddDocument,
+        announcements, latestAnnouncement, news, dashboardStats, recentDocs, adminTab, favoriteDocs, topDownloadDocs, toggleStar,
+        adminModal, isSavingAdmin, editCategoryForm, editUserForm, saveCategory, handleDeleteCategory, saveUser, handleDeleteUser, handleDeleteDocument,
+        openEditCategory, openEditUser, openAddCategory, openAddUser,
+        editAnnouncementForm, editNewsForm, openAddAnnouncement, openEditAnnouncement, openAddNews, openEditNews, saveAnnouncement, handleDeleteAnnouncement, saveNews, handleDeleteNews,
+        chatMessages, newChatMessage, isSendingMessage, sendMessage, formatMessageTime, formatDate,
+        selectedChatUser, adminChatMessages, newAdminChatMessage, isSendingAdminMessage, selectUserToChat, sendAdminMessage
+      };
+    }
+  }).mount('#app');
+</script>

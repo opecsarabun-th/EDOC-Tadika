@@ -1,0 +1,208 @@
+<div v-if="currentView === 'dashboard'" class="space-y-6 max-w-7xl mx-auto px-2 sm:px-0">
+  <div class="mb-6 flex flex-col md:flex-row md:items-end justify-between border-b border-slate-200 pb-4">
+    <div>
+      <h2 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600">ภาพรวมระบบ (Dashboard)</h2>
+      <p class="mt-2 text-sm text-slate-500 font-medium">ข้อมูลสถิติและข่าวสารล่าสุดจากสำนักงาน</p>
+    </div>
+    <div class="mt-4 md:mt-0 text-sm text-slate-500 flex items-center bg-white px-3 py-1.5 rounded-full shadow-sm border border-slate-100">
+      <svg class="w-4 h-4 mr-2 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+      อัปเดตล่าสุด: {{ new Date().toLocaleDateString('th-TH', { year:'numeric', month:'short', day:'numeric' }) }}
+    </div>
+  </div>
+
+  <div v-if="isLoadingData" class="flex flex-col items-center justify-center p-16 space-y-6">
+    <div class="loader !w-12 !h-12 !border-4 !border-indigo-500 !border-t-transparent"></div>
+    <p class="text-slate-500 font-medium animate-pulse">กำลังโหลดข้อมูลระบบ...</p>
+  </div>
+  
+  <div v-else class="space-y-6">
+    <!-- 4 Stat Cards -->
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4 mb-8">
+      <div class="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm border border-slate-100 transition-all hover:shadow-lg hover:-translate-y-1 group">
+        <div class="absolute -right-6 -top-6 w-24 h-24 bg-blue-50 rounded-full opacity-50 group-hover:scale-110 transition-transform duration-500"></div>
+        <div class="relative flex items-center">
+          <div class="flex-shrink-0 rounded-xl p-4 bg-gradient-to-br from-blue-500 to-blue-600 text-white shadow-inner">
+            <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+          </div>
+          <div class="ml-5 w-0 flex-1">
+            <dt class="truncate text-sm font-medium text-slate-500">เอกสารทั้งหมด</dt>
+            <dd class="mt-1 text-3xl font-bold tracking-tight text-slate-900">{{ dashboardStats.totalDocs }}</dd>
+          </div>
+        </div>
+      </div>
+      
+      <div class="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm border border-slate-100 transition-all hover:shadow-lg hover:-translate-y-1 group">
+        <div class="absolute -right-6 -top-6 w-24 h-24 bg-emerald-50 rounded-full opacity-50 group-hover:scale-110 transition-transform duration-500"></div>
+        <div class="relative flex items-center">
+          <div class="flex-shrink-0 rounded-xl p-4 bg-gradient-to-br from-emerald-500 to-emerald-600 text-white shadow-inner">
+            <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 13h6m-3-3v6m5 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+          </div>
+          <div class="ml-5 w-0 flex-1">
+            <dt class="truncate text-sm font-medium text-slate-500">เอกสารใหม่ (30 วัน)</dt>
+            <dd class="mt-1 text-3xl font-bold tracking-tight text-slate-900">{{ dashboardStats.newDocs }}</dd>
+          </div>
+        </div>
+      </div>
+
+      <div class="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm border border-slate-100 transition-all hover:shadow-lg hover:-translate-y-1 group">
+        <div class="absolute -right-6 -top-6 w-24 h-24 bg-amber-50 rounded-full opacity-50 group-hover:scale-110 transition-transform duration-500"></div>
+        <div class="relative flex items-center">
+          <div class="flex-shrink-0 rounded-xl p-4 bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-inner">
+            <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path></svg>
+          </div>
+          <div class="ml-5 w-0 flex-1">
+            <dt class="truncate text-sm font-medium text-slate-500">หมวดหมู่ทั้งหมด</dt>
+            <dd class="mt-1 text-3xl font-bold tracking-tight text-slate-900">{{ dashboardStats.totalCategories }}</dd>
+          </div>
+        </div>
+      </div>
+
+      <div class="relative overflow-hidden rounded-2xl bg-white p-6 shadow-sm border border-slate-100 transition-all hover:shadow-lg hover:-translate-y-1 group">
+        <div class="absolute -right-6 -top-6 w-24 h-24 bg-purple-50 rounded-full opacity-50 group-hover:scale-110 transition-transform duration-500"></div>
+        <div class="relative flex items-center">
+          <div class="flex-shrink-0 rounded-xl p-4 bg-gradient-to-br from-purple-500 to-indigo-600 text-white shadow-inner">
+            <svg class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6"></path></svg>
+          </div>
+          <div class="ml-5 w-0 flex-1">
+            <dt class="truncate text-sm font-medium text-slate-500">ดาวน์โหลดบ่อย</dt>
+            <dd class="mt-1 text-3xl font-bold tracking-tight text-slate-900">{{ dashboardStats.topDownloads || 0 }}</dd>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2 Columns -->
+    <div class="grid grid-cols-1 gap-8 lg:grid-cols-3">
+      <!-- Left: Announcements & News -->
+      <div class="lg:col-span-1 space-y-6">
+        <!-- Announcements -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col max-h-[400px]">
+          <div class="border-b border-slate-100 bg-white px-6 py-4 flex items-center sticky top-0">
+            <div class="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center mr-3">
+              <svg class="w-4 h-4 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z"></path></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900">ประกาศสำคัญ</h3>
+          </div>
+          <ul class="divide-y divide-slate-100 flex-1 overflow-y-auto custom-scrollbar">
+            <li v-if="announcements.length === 0" class="p-5 text-center text-slate-500 text-sm">ไม่มีประกาศในขณะนี้</li>
+            <li v-for="ann in announcements" :key="ann.id" class="p-5 hover:bg-slate-50 transition-colors group cursor-pointer">
+              <div class="flex space-x-4">
+                <div class="flex-shrink-0 mt-1">
+                  <div class="w-10 h-10 rounded-full bg-blue-50 flex items-center justify-center group-hover:scale-110 transition-transform">
+                    <svg class="h-5 w-5 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                  </div>
+                </div>
+                <div class="flex-1 space-y-1">
+                  <h3 class="text-sm font-semibold text-slate-900 group-hover:text-blue-600 transition-colors">
+                    {{ ann.title }}
+                    <span v-if="String(ann.isNew).toLowerCase() === 'true' || ann.isNew === true" class="ml-2 inline-flex items-center rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-600 uppercase tracking-wider border border-rose-200">ใหม่</span>
+                  </h3>
+                  <div class="flex items-center text-xs text-slate-400 mt-2 font-medium">
+                    <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    {{ ann.date }}
+                  </div>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+        
+        <!-- News -->
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden flex flex-col max-h-[400px]">
+          <div class="border-b border-slate-100 bg-white px-6 py-4 flex items-center sticky top-0">
+            <div class="w-8 h-8 rounded-full bg-orange-50 flex items-center justify-center mr-3">
+              <svg class="w-4 h-4 text-orange-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9.5a2.5 2.5 0 00-2.5-2.5H15M9 11l3 3L22 4"></path></svg>
+            </div>
+            <h3 class="text-lg font-bold text-slate-900">ข่าวประชาสัมพันธ์</h3>
+          </div>
+          <ul class="divide-y divide-slate-100 flex-1 overflow-y-auto custom-scrollbar">
+            <li v-if="news.length === 0" class="p-5 text-center text-slate-500 text-sm">ไม่มีข่าวประชาสัมพันธ์ในขณะนี้</li>
+            <li v-for="n in news" :key="n.id" class="p-5 hover:bg-slate-50 transition-colors group cursor-pointer">
+              <div class="flex space-x-4">
+                <div class="flex-1 space-y-1">
+                  <h3 class="text-sm font-semibold text-slate-900 group-hover:text-orange-600 transition-colors">{{ n.title }}</h3>
+                  <p class="text-sm text-slate-500 line-clamp-2 leading-relaxed">{{ n.summary }}</p>
+                  <div class="flex items-center text-xs text-slate-400 mt-2 font-medium">
+                    <svg class="w-3.5 h-3.5 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                    {{ n.date }}
+                  </div>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- Right: Recent Docs -->
+      <div class="lg:col-span-2">
+        <div class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden h-full flex flex-col">
+          <div class="border-b border-slate-100 bg-white px-6 py-4 flex justify-between items-center">
+            <div class="flex items-center">
+              <div class="w-8 h-8 rounded-full bg-indigo-50 flex items-center justify-center mr-3">
+                <svg class="w-4 h-4 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path></svg>
+              </div>
+              <h3 class="text-lg font-bold text-slate-900">เอกสารอัปโหลดล่าสุด</h3>
+            </div>
+            <button @click="currentView = 'docs'" class="text-sm text-indigo-600 hover:text-indigo-800 font-semibold bg-indigo-50 hover:bg-indigo-100 px-3 py-1.5 rounded-full transition-colors flex items-center">
+              ดูทั้งหมด <svg class="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+            </button>
+          </div>
+          <div class="overflow-x-auto flex-1">
+            <table class="min-w-full divide-y divide-slate-100">
+              <thead class="bg-slate-50">
+                <tr>
+                  <th scope="col" class="py-4 pl-6 pr-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">ชื่อเอกสาร</th>
+                  <th scope="col" class="px-3 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider hidden sm:table-cell">หมวดหมู่</th>
+                  <th scope="col" class="px-3 py-4 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider hidden md:table-cell">วันที่อัปโหลด</th>
+                  <th scope="col" class="relative py-4 pl-3 pr-6"><span class="sr-only">จัดการ</span></th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-100 bg-white">
+                <tr v-if="recentDocs.length === 0">
+                  <td colspan="4" class="p-12 text-center">
+                    <div class="flex flex-col items-center justify-center">
+                      <div class="w-16 h-16 bg-slate-50 rounded-full flex items-center justify-center mb-3">
+                        <svg class="w-8 h-8 text-slate-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"></path></svg>
+                      </div>
+                      <p class="text-sm font-medium text-slate-900">ยังไม่มีเอกสารในระบบ</p>
+                      <p class="text-sm text-slate-500 mt-1">เอกสารที่คุณอัปโหลดจะปรากฏที่นี่</p>
+                    </div>
+                  </td>
+                </tr>
+                <tr v-for="doc in recentDocs" :key="doc.id" class="hover:bg-slate-50/80 transition-colors group">
+                  <td class="whitespace-nowrap py-4 pl-6 pr-3">
+                    <div class="flex items-center">
+                      <div class="h-10 w-10 flex-shrink-0 bg-blue-50 rounded-lg flex items-center justify-center mr-4 group-hover:bg-blue-100 transition-colors">
+                        <svg class="h-5 w-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
+                      </div>
+                      <div>
+                        <div class="font-semibold text-slate-900 text-sm truncate max-w-[150px] sm:max-w-xs group-hover:text-blue-600 transition-colors">{{ doc.title }}</div>
+                        <div class="text-slate-500 text-xs mt-0.5 font-medium flex items-center">
+                          <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 20l4-16m2 16l4-16M6 9h14M4 15h14"></path></svg>
+                          {{ doc.docNumber || 'ไม่ระบุเลขที่' }}
+                        </div>
+                      </div>
+                    </div>
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-4 hidden sm:table-cell">
+                    <span class="inline-flex items-center rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-600 ring-1 ring-inset ring-indigo-500/10">
+                      {{ doc.categoryName }}
+                    </span>
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-4 text-sm text-slate-500 font-medium hidden md:table-cell">
+                    {{ new Date(doc.dateAdded).toLocaleDateString('th-TH', {year:'numeric', month:'short', day:'numeric'}) }}
+                  </td>
+                  <td class="relative whitespace-nowrap py-4 pl-3 pr-6 text-right sm:pr-6">
+                    <a :href="doc.fileUrl" target="_blank" class="text-blue-600 hover:text-blue-800 font-semibold text-sm inline-flex items-center bg-blue-50 hover:bg-blue-100 px-3 py-2 rounded-lg transition-colors">
+                      เปิดดู <svg class="ml-1.5 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14"></path></svg>
+                    </a>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

@@ -1,0 +1,85 @@
+<div v-if="currentView === 'profile'" class="max-w-4xl mx-auto space-y-6 px-2 sm:px-0">
+  <div class="mb-8 border-b border-slate-200 pb-4">
+    <h2 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-600 to-indigo-600">โปรไฟล์ผู้ใช้งาน</h2>
+    <p class="mt-2 text-sm text-slate-500 font-medium">ข้อมูลสถานศึกษาและการตั้งค่าบัญชี</p>
+  </div>
+
+  <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
+    <div class="relative h-32 bg-gradient-to-r from-blue-600 to-indigo-700 overflow-hidden">
+      <div class="absolute inset-0 opacity-20">
+        <svg class="w-full h-full" xmlns="http://www.w3.org/2000/svg"><defs><pattern id="a" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M0 40V0h40v40H0zm20-20h20v20H20V20zM0 20h20v20H0V20z" fill="currentColor" fill-opacity=".05"></path></pattern></defs><rect width="100%" height="100%" fill="url(#a)"></rect></svg>
+      </div>
+    </div>
+    <div class="p-6 sm:p-10 relative">
+      <div class="absolute -top-16 flex items-center justify-center w-32 h-32 bg-white rounded-3xl shadow-lg border-4 border-white transform rotate-3 hover:rotate-0 transition-transform duration-300">
+        <div class="w-full h-full bg-gradient-to-br from-blue-500 to-indigo-600 rounded-2xl flex items-center justify-center text-white text-5xl font-black shadow-inner">
+          {{ user.schoolName ? user.schoolName.charAt(0) : 'S' }}
+        </div>
+      </div>
+      
+      <div class="mt-16 sm:mt-16">
+        <h3 class="text-2xl font-bold text-slate-900">{{ user.schoolName }}</h3>
+        <p class="text-indigo-600 font-medium mt-1">สำนักงานการศึกษาเอกชนอำเภอธารโต</p>
+      </div>
+      
+      <div class="mt-10">
+        <dl class="space-y-6 bg-slate-50 rounded-2xl p-6 border border-slate-100">
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 pb-6 border-b border-slate-200">
+            <dt class="text-sm font-semibold text-slate-500 uppercase tracking-wider flex items-center">
+              <div class="w-8 h-8 rounded-full bg-blue-100 text-blue-600 flex items-center justify-center mr-3">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+              </div>
+              รหัสสถานศึกษา
+            </dt>
+            <dd class="text-base font-medium text-slate-900 sm:col-span-2 flex items-center">{{ user.schoolCode }}</dd>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <dt class="text-sm font-semibold text-slate-500 uppercase tracking-wider flex items-center">
+              <div class="w-8 h-8 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center mr-3">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path></svg>
+              </div>
+              สถานะผู้ใช้งาน
+            </dt>
+            <dd class="text-sm text-slate-900 sm:col-span-2 flex items-center">
+              <span v-if="user.role === 'admin'" class="inline-flex items-center rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 px-3 py-1 text-xs font-bold text-white shadow-sm">ผู้ดูแลระบบ (Admin)</span>
+              <span v-else class="inline-flex items-center rounded-full bg-gradient-to-r from-blue-500 to-indigo-500 px-3 py-1 text-xs font-bold text-white shadow-sm">โรงเรียน (User)</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  </div>
+
+  <div class="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden mt-6">
+    <div class="p-6 sm:p-8 border-b border-slate-100 bg-slate-50/50">
+      <h3 class="text-xl font-bold text-slate-900 flex items-center">
+        <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center mr-4">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path></svg>
+        </div>
+        เปลี่ยนรหัสผ่าน
+      </h3>
+    </div>
+    <div class="p-6 sm:p-10">
+      <form class="space-y-6 max-w-md" @submit.prevent="">
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-2">รหัสผ่านเดิม</label>
+          <input type="password" disabled placeholder="********" class="block w-full rounded-xl border-0 py-3 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6 bg-slate-50 cursor-not-allowed opacity-70">
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-slate-700 mb-2">รหัสผ่านใหม่</label>
+          <input type="password" disabled placeholder="********" class="block w-full rounded-xl border-0 py-3 text-slate-900 shadow-sm ring-1 ring-inset ring-slate-200 placeholder:text-slate-400 focus:ring-2 focus:ring-inset focus:ring-indigo-600 sm:text-sm sm:leading-6 bg-slate-50 cursor-not-allowed opacity-70">
+        </div>
+        <div class="pt-2">
+          <button type="button" disabled class="w-full sm:w-auto inline-flex justify-center items-center rounded-xl border border-transparent bg-slate-300 py-3 px-6 text-sm font-bold text-white shadow-sm cursor-not-allowed">
+            <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
+            อัปเดตรหัสผ่าน
+          </button>
+          <p class="text-sm font-medium text-amber-500 mt-4 flex items-center">
+            <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+            ฟังก์ชันนี้ยังไม่เปิดใช้งานในระบบเวอร์ชันปัจจุบัน
+          </p>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
