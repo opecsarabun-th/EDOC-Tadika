@@ -16,6 +16,7 @@ import { showAlert } from '../lib/swal';
 import { AuditLogEntry, GeneralSettings } from '../types/etadika';
 import { Button, Input, Select } from './ui/Primitives';
 import { OPEC_LOGO_URL, SystemWatermark } from './ui/SystemWatermark';
+import { resolveAssetUrl } from '../lib/utils';
 
 type SettingsTab = 'general' | 'categories' | 'locations' | 'roles' | 'backup' | 'audit';
 
@@ -434,7 +435,7 @@ export function SettingsView() {
             <div className="flex items-center gap-3">
               <div className="h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-white border border-amber-200 p-1 shadow-xs shrink-0 flex items-center justify-center">
                 <img
-                  src={general.logoUrl || OPEC_LOGO_URL}
+                  src={resolveAssetUrl(general.logoUrl, OPEC_LOGO_URL)}
                   alt="โลโก้หน่วยงาน สช."
                   className="h-full w-full object-contain"
                 />

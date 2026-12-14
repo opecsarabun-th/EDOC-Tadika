@@ -250,7 +250,7 @@ export function AppShell({
       {/* Ambient Blurred Scenic Background & Colorful Atmospheric Wash */}
       <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden bg-gradient-to-br from-emerald-50 via-sky-50 to-amber-50">
         <img
-          src="/src/assets/images/etadika_hero_banner_1796801019513.jpg"
+          src="./src/assets/images/etadika_hero_banner_1796801019513.jpg"
           alt=""
           aria-hidden="true"
           referrerPolicy="no-referrer"

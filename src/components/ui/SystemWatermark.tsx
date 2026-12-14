@@ -1,7 +1,7 @@
 import React from 'react';
 import { cn } from '../../lib/utils';
 
-export const OPEC_LOGO_URL = '/assets/aistudio/image_ac7d958d.png';
+export const OPEC_LOGO_URL = './assets/aistudio/image_ac7d958d.png';
 
 /**
  * Harmonized E-TADIKA icon & geometric watermark.

@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { showAlert } from '../lib/swal';
 import { Button, Input } from './ui/Primitives';
 import { OPEC_LOGO_URL, SystemWatermark } from './ui/SystemWatermark';
+import { resolveAssetUrl } from '../lib/utils';
 
 export function LoginView() {
   const { bootstrap, loginWithGoogle, loginWithCredentials, claimInitialAdmin } = useAuth();
@@ -20,7 +21,7 @@ export function LoginView() {
     'ระบบสารสนเทศศูนย์การศึกษาอิสลามประจำมัสยิด (ตาดีกา)';
   const agencyName =
     bootstrap?.settings?.agencyName || 'สำนักงานการศึกษาเอกชนจังหวัดชายแดนภาคใต้';
-  const logoUrl = bootstrap?.settings?.logoUrl || OPEC_LOGO_URL;
+  const logoUrl = resolveAssetUrl(bootstrap?.settings?.logoUrl, OPEC_LOGO_URL);
 
   const handleGoogleSignIn = async () => {
     setSubmitting(true);
@@ -88,7 +89,7 @@ export function LoginView() {
         {/* Left Visual & Institutional Identity Panel */}
         <div className="lg:col-span-6 relative min-h-[185px] sm:min-h-[260px] lg:min-h-[600px] bg-emerald-950 flex flex-col justify-between p-5 sm:p-8 text-white overflow-hidden">
           <img
-            src="/src/assets/images/etadika_hero_banner_1796801019513.jpg"
+            src="./src/assets/images/etadika_hero_banner_1796801019513.jpg"
             alt="ศูนย์การศึกษาอิสลามประจำมัสยิด (ตาดีกา)"
             referrerPolicy="no-referrer"
             className="absolute inset-0 h-full w-full object-cover opacity-50"
