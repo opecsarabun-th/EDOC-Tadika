@@ -4,29 +4,42 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
-export default defineConfig({
-  // base แบบ relative ทำให้ deploy ได้ทั้ง https://<user>.github.io/<repo>/ และโดเมนของตัวเอง
-  base: './',
-  plugins: [
-    react(),
-    tailwindcss(),
-    // คัดลอก src/assets ไปที่ dist/src/assets เพื่อให้ path รูปที่ถูกอ้างด้วยสตริง (เช่นรูปเริ่มต้นของข่าว/กิจกรรม) ใช้งานได้หลัง build
-    {
-      name: 'copy-unbundled-src-assets',
-      apply: 'build',
-      closeBundle(error?: Error): void {
-        if (error) return;
-        const distDir = path.resolve(__dirname, 'dist');
-        const srcAssets = path.resolve(__dirname, 'src/assets');
-        if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-          fs.cpSync(srcAssets, path.resolve(distDir, 'src/assets'), {recursive: true, force: true});
-        }
-        // GitHub Pages: ปิดการประมวลผล Jekyll
-        fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '');
+export default defineConfig(() => {
+  return {
+    base: './',
+    plugins: [
+      react(),
+      tailwindcss(),
+      // Copies src/assets into dist/ so root-relative URLs like
+      // "/src/assets/images/..." (e.g. generate_image output) still resolve
+      // in production builds. Do not remove.
+      {
+        name: 'copy-unbundled-src-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const distDir = path.resolve(__dirname, 'dist');
+          const srcAssets = path.resolve(__dirname, 'src/assets');
+          const distAssets = path.resolve(distDir, 'src/assets');
+          if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
+            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+          }
+        },
+      },
+    ],
+    resolve: {
+      alias: {
+        '@': path.resolve(__dirname, '.'),
       },
     },
-  ],
-  resolve: {
-    alias: {'@': path.resolve(__dirname, '.')},
-  },
+    server: {
+      // HMR is disabled in AI Studio via DISABLE_HMR env var.
+      // Do not modify—file watching is disabled to prevent flickering during agent edits.
+      hmr: process.env.DISABLE_HMR !== 'true',
+      // Disable file watching when DISABLE_HMR is true to save CPU during agent edits.
+      watch: process.env.DISABLE_HMR === 'true' ? null : {},
+    },
+  };
 });

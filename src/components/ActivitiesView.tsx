@@ -1,4 +1,3 @@
-import { asset } from '../lib/assets';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
@@ -16,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { showAlert } from '../lib/swal';
-import { ACTIVITY_STATUS_LABELS, formatThaiDate } from '../lib/utils';
+import { ACTIVITY_STATUS_LABELS, formatThaiDate, resolveAssetUrl } from '../lib/utils';
 import { TadikaActivity } from '../types/etadika';
 import {
   Button,
@@ -331,7 +330,7 @@ export function ActivitiesView() {
                   className="sm:w-52 h-48 sm:h-auto bg-slate-100 shrink-0 overflow-hidden relative cursor-pointer group"
                 >
                   <img
-                    src={act.photoUrl || asset('/src/assets/images/etadika_news_activity_1796801020006.jpg')}
+                    src={resolveAssetUrl(act.photoUrl, './src/assets/images/etadika_news_activity_1796801020006.jpg')}
                     alt={act.title}
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-150"
@@ -454,10 +453,10 @@ export function ActivitiesView() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="sm:col-span-2 aspect-video rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                 <img
-                  src={
-                    galleryModalItem.photoUrl ||
-                    asset('/src/assets/images/etadika_news_activity_1796801020006.jpg')
-                  }
+                  src={resolveAssetUrl(
+                    galleryModalItem.photoUrl,
+                    './src/assets/images/etadika_news_activity_1796801020006.jpg'
+                  )}
                   alt={galleryModalItem.title}
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover"

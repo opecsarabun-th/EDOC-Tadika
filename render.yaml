@@ -3,8 +3,8 @@ services:
     name: e-tadika
     runtime: node
     plan: free
-    buildCommand: npm ci --include=dev && npm run build
-    startCommand: NODE_ENV=production node server.ts
+    buildCommand: npm install --include=dev --no-audit --no-fund && npm run build
+    startCommand: NODE_ENV=production npm start
     healthCheckPath: /api/health
     envVars:
       - key: NODE_ENV

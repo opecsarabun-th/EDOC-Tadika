@@ -159,7 +159,7 @@ export async function ensureSeedData(): Promise<void> {
                 systemSubtitle: 'ระบบสารสนเทศศูนย์การศึกษาอิสลามประจำมัสยิด (ตาดีกา)',
                 agencyName: 'สำนักงานการศึกษาเอกชนจังหวัดชายแดนภาคใต้',
                 academicYear: '2569',
-                logoUrl: '/assets/aistudio/image_ac7d958d.png',
+                logoUrl: '/assets/image_ac7d958d.png',
                 contactEmail: 'admin@etadika.go.th',
                 contactPhone: '073-331-200',
               },
@@ -759,7 +759,7 @@ export async function getBootstrapStatus() {
         systemSubtitle: 'ระบบสารสนเทศศูนย์การศึกษาอิสลามประจำมัสยิด (ตาดีกา)',
         agencyName: 'สำนักงานการศึกษาเอกชนจังหวัดชายแดนภาคใต้',
         academicYear: '2569',
-        logoUrl: '/assets/aistudio/image_ac7d958d.png',
+        logoUrl: '/assets/image_ac7d958d.png',
       },
       locations: (locationsRow?.value as LocationConfigValue) ?? { provinces: [] },
     };
